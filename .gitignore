@@ -5,3 +5,8 @@ __pycache__/
 /runtime/
 /var/
 *.sqlite*
+.ruff_cache/
+*.db
+*.db-wal
+*.db-shm
+/generated/

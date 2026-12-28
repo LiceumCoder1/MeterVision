@@ -1,43 +1,49 @@
-# Хранение данных
+# База данных серверного ядра
 
-SQLite не требует службы, сетевых учётных данных или отдельного буфера сервера. Для локального диска и небольшой команды подходит WAL с параллельными чтениями и одним писателем. Включать foreign_keys для каждого соединения, busy_timeout 3 с, короткие транзакции. При устойчивой конкуренции записей пересмотреть выбор в пользу PostgreSQL.
+Актуальное описание ревизии [0001](../migrations/versions/0001_initial.py) и [ORM-моделей](../app/storage/models.py). SQLite подходит для одной машины с ограничением памяти, не требует отдельной службы и упрощает резервное копирование. WAL допускает параллельных читателей и одного писателя. При устойчивой конкуренции записей следует измерить ожидание блокировки и пересмотреть выбор в пользу PostgreSQL.
 
 ~~~mermaid
 erDiagram
   USERS ||--o{ SESSIONS : has
   USERS ||--o{ METERS : owns
-  USERS ||--o{ PHOTOS : uploads
-  METERS ||--o{ PHOTOS : receives
-  PHOTOS ||--o| READINGS : confirms
-  METERS ||--o{ READINGS : records
+  USERS ||--o{ READINGS : uploads
   USERS ||--o{ READINGS : edits
-  USERS ||--o{ POLICIES : sets
-  POLICIES ||--o{ ANALYSES : governs
-  METERS ||--o{ ANALYSES : scopes
-  ANALYSES ||--o{ EVENTS : contains
-  READINGS ||--o{ EVENTS : triggers
+  USERS ||--o{ AUDIT_LOG : performs
+  USERS ||--o{ NOTIFICATIONS : receives
+  USERS o|--o{ ANOMALY_SETTINGS : changes
+  METERS ||--o{ READINGS : records
+  READINGS ||--o{ READING_IMAGES : contains
+  READINGS ||--o{ BILLING_EVENTS : queues
+  READINGS ||--o{ NOTIFICATIONS : relates
+  READINGS ||--o{ ANOMALIES : triggers
+  ANOMALY_SETTINGS ||--o{ ANOMALIES : governs
+  ANOMALY_SETTINGS o|--o{ METERS : analyzed
 ~~~
 
-## Словарь
+## Сущности
 
-По умолчанию id INTEGER PK, обязательные поля NOT NULL, суффикс _id обозначает внешний ключ, ? допускает NULL. Время — INTEGER в секундах UTC, на входе обязателен часовой пояс. Перечисления защищены CHECK.
+У каждой таблицы целочисленный первичный ключ id и created_at в секундах UTC. У прибора installed_on — календарная дата. Внешние ключи включаются на каждом соединении. Таблица bootstrap самостоятельна.
 
-|Таблица|Поля и ограничения|
+|Модель и таблица|Данные и ограничения|
 |---|---|
-|users|login_norm UNIQUE, password_hash (Argon2id), role user/admin, blocked, created_at|
-|sessions|user_id, token_hash UNIQUE, expires_at, csrf_hash. Индекс user_id|
-|bootstrap|единственная строка id=1, invite_hash, used_at?. Погашение атомарно с регистрацией первого администратора|
-|meters|owner_id → users, kind water/electricity, serial TEXT, location, digits 1…15, scale 0…digits−1, archived_at?, revision. Уникальны owner_id, kind, serial среди активных|
-|photos|meter_id, uploader_id → users, path UNIQUE, digest, captured_at, status queued/running/ready/review/failed, attempts, raw_text?, ocr_units?, confidence?, model_version?, error_code?. Индекс status,id и UNIQUE(id,meter_id)|
-|readings|meter_id, photo_id UNIQUE, taken_at, value_units, corrected BOOL, editor_id → users, confirmed_at. UNIQUE(meter_id,taken_at), FK(photo_id,meter_id) → photos(id,meter_id)|
-|policies|growth_percent_bp, min_seconds, max_seconds, author_id → users, created_at. Неотрицательные границы, min ≤ max, каждая версия неизменна|
-|analyses|meter_id, policy_id, revision, created_at, UNIQUE(meter_id,policy_id,revision). Фиксирует и успешный анализ без событий|
-|events|analysis_id, reading_id, kind growth/interval, message, UNIQUE(analysis_id,reading_id,kind). Индекс reading_id|
+|User · users|login и уникальный login_norm после NFKC и casefold, password_hash Argon2id, role, blocked|
+|LoginSession · sessions|user_id, уникальный token_hash, csrf_hash, expires_at. Индексы по пользователю и сроку|
+|Bootstrap · bootstrap|Единственная строка id=1, invite_hash, used_at. Погашение одновременно с регистрацией первого администратора|
+|Meter · meters|owner_id, kind, serial, location, name, integer_digits, scale, unit, mechanism, installed_on, status, revision, archived_at, analyzed_policy_id. Уникальны владелец, ресурс и номер среди неархивных приборов|
+|Reading · readings|meter_id, taken_at, created_at как дата загрузки, raw_text, ocr_units, value_units, corrected, confidence_ppm, author_id, editor_id, status, confirmed_at, error_code. Время подтверждённой записи уникально в рамках прибора|
+|ReadingImage · reading_images|reading_id, digest SHA-256, mime и content BLOB. Файл загружается из БД только при запросе содержимого. Запрещены дубли хеша в одном показании|
+|AnomalySettings · anomaly_settings|Версии порогов с author_id, growth_percent_bp, min_seconds и max_seconds. Начальные значения 50% и 20–28 часов выбраны для демонстрации, доступны для изменения|
+|Anomaly · anomalies|reading_id, policy_id, kind и message. Один вид события на запись. Только результат порта OpenCode|
+|Notification · notifications|user_id, reading_id, message и read_at. Персональное уведомление о новом событии|
+|AuditLog · audit_log|actor_id, action, target_id и details в JSON. Тип целевого объекта определяется действием. В API нет методов изменения журнала|
+|BillingEvent · billing_events|reading_id, revision прибора, value_units, status. Уникальная пара показания и версии. Запись в очередь без передачи во внешний биллинг|
 
-digits — общее число цифр, scale — дробных. Значения хранятся как INTEGER в минимальных единицах, например 0012.30 → 1230 при scale=2. Сохранять исходную строку OCR и кандидата в photos неизменными после завершения. Признак правки вычисляет сервер по отличию от кандидата. При полном отказе нужна новая фотография. После первого фото фиксировать тип и формат шкалы. Диапазон проверять до записи. 100 базисных пунктов равны 1%.
+## Точность и транзакции
 
-## Согласованность
+Общая разрядность digits = integer_digits + scale, максимум 15. Минимум один целый разряд. Ввод — десятичная строка без знака и экспоненты. 0012.30 при scale=2 соответствует INTEGER 1230. В выдаче текст 12.30, исходная строка хранится отдельно. Неявного округления нет. Максимум 999999999999999 укладывается в SQLite INTEGER. Уверенность хранится в миллионных долях, процент в сотых долях процента. Тип хранения значений дополнительно проверен CHECK через typeof. Для неизменности raw_text, ocr_units и confidence_ppm миграция устанавливает триггер freeze_ocr.
 
-Подтверждение резервирует идентификатор будущей записи (случайный положительный 63-битный INTEGER, повтор при коллизии). Передать порту полную последовательность с новой записью, включая вставки задним числом. До фиксации перепроверить права, revision и активную версию политики. В одной транзакции записать показание, увеличить revision, сохранить анализ и события того же прибора. Конфликт возвращает 409. Текущий отчёт выбирает только последнюю ревизию и действующую политику, исключая дубли. При смене политики создавать новую версию, пересчитывать по приборам фоново, показывать ожидание до готовности. Не считать отсутствие анализа отсутствием событий. Сохранять только актуальный анализ на прибор после успешной замены для ограничения роста БД.
+Каждая запись проходит BEGIN IMMEDIATE до проверки сессии и версии. Лимит ожидания 3 с. Подтверждение или коррекция проверяет соседей, обновляет revision, передаёт историю подключённому порту и сохраняет результаты, аудит и событие биллинга в той же транзакции. При исключении выполняется откат. Если порта нет, ядро оставляет analyzed_policy_id пустым. Старые события тогда не показываются. При смене политики пересчёт синхронный. Для больших объёмов потребуется фоновая обработка.
 
-Файлы именовать случайными ключами. Запись через временный файл и атомарное переименование, удаление сирот после сверки с БД и выдержки времени. Перед миграцией остановить запись, сделать SQLite online backup и согласованную копию фото, проверить восстановление и foreign_key_check. Запретить каскадное удаление истории.
+Архивация не удаляет прибор, записи и файлы. История доступна по id. После первого черновика или подтверждения изменение ресурса и разрядности запрещено. Время измерения хранится с точностью до секунды. Расход считается по подтверждённым записям в хронологическом порядке до фильтрации и пагинации.
+
+Фотографии и строки фиксируются атомарно. Цена такого решения — рост файла БД и WAL. Для копии используйте SQLite online backup, включая изображения. Перед обновлением проверьте свободное место и восстановление копии через PRAGMA integrity_check и foreign_key_check. Откат до base удаляет таблицы и предназначен для пустой тестовой базы.
