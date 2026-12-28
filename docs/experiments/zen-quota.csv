@@ -1,0 +1,10 @@
+model,task,start_utc,prompt_sha256,seconds,agent,reason
+opencode/deepseek-v4.1-flash-free,anomaly-detection,"08:39:01,815",941afaa129bf97104babcf08a20b6e3385ca323da41244587b33cb5a367522fd,4.01,build,Free usage limit reached
+opencode/deepseek-v4.1-flash-free,readings-export,"08:39:05,835",19873e712d47062b93b42a6222f2140cb6ee47d4f6c5fdd22fd9463e1ee24fe9,3.04,build,Free usage limit reached
+opencode/deepseek-v4.1-flash-free,meter-directory,"08:39:08,884",cafb84b7ec7062a3721a2d13a228c3bf59e5c886645333209b201e700c643593,4.43,build,Free usage limit reached
+opencode/mimo-v2.6-flash-free,anomaly-detection,"08:38:42,730",941afaa129bf97104babcf08a20b6e3385ca323da41244587b33cb5a367522fd,3.24,build,Free usage limit reached
+opencode/mimo-v2.6-flash-free,readings-export,"08:38:45,980",19873e712d47062b93b42a6222f2140cb6ee47d4f6c5fdd22fd9463e1ee24fe9,4.84,build,Free usage limit reached
+opencode/mimo-v2.6-flash-free,meter-directory,"08:38:50,834",cafb84b7ec7062a3721a2d13a228c3bf59e5c886645333209b201e700c643593,5.45,build,Free usage limit reached
+opencode/nemotron-3.5-lightning-free,anomaly-detection,"08:39:19,129",941afaa129bf97104babcf08a20b6e3385ca323da41244587b33cb5a367522fd,4.24,build,Free usage limit reached
+opencode/nemotron-3.5-lightning-free,readings-export,"08:39:23,386",19873e712d47062b93b42a6222f2140cb6ee47d4f6c5fdd22fd9463e1ee24fe9,3.63,build,Free usage limit reached
+opencode/nemotron-3.5-lightning-free,meter-directory,"08:39:27,027",cafb84b7ec7062a3721a2d13a228c3bf59e5c886645333209b201e700c643593,3.81,build,Free usage limit reached
