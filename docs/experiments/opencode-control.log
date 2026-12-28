@@ -1,0 +1,40 @@
+2026-12-28 07:49:05,913 журнал=/workspace/MeterVision/runtime/logs/be93e54169084134bf72ee37deaa54b9.log uid=1000
+2026-12-28 07:49:06,584 код=0 время=0.67с
+2026-12-28 07:49:06,584 opencode --version '1.19.6\n'
+2026-12-28 07:49:09,275 код=0 время=2.69с
+2026-12-28 07:49:09,275 opencode models opencode 'opencode/beam-free\nopencode/big-pickle\nopencode/deepseek-v4.1-flash-free\nopencode/flint-40b-free\nopencode/glm-5.3-flash-free\nopencode/hy4-flash-free\nopencode/iceman-free\nopencode/inkling-2-small-free\nopencode/longcat-2.5-free\nopencode/mimo-v2.6-flash-free\nopencode/nemotron-3.5-lightning-free\nopencode/nemotron-3.5-super-vl-free\n'
+2026-12-28 07:49:09,275 допущены=['opencode/beam-free', 'opencode/deepseek-v4.1-flash-free', 'opencode/flint-40b-free', 'opencode/glm-5.3-flash-free', 'opencode/iceman-free', 'opencode/inkling-2-small-free', 'opencode/longcat-2.5-free', 'opencode/mimo-v2.6-flash-free', 'opencode/nemotron-3.5-lightning-free', 'opencode/nemotron-3.5-super-vl-free']
+2026-12-28 07:49:10,633 код=0 время=1.35с
+2026-12-28 07:49:10,635 навыки=['anomaly-detection', 'customize-opencode', 'meter-directory', 'readings-export']
+2026-12-28 07:49:10,636 задача=anomaly-detection попытка=1 модель=opencode/beam-free
+2026-12-28 07:49:10,639 prompt sha256=941afaa129bf97104babcf08a20b6e3385ca323da41244587b33cb5a367522fd
+2026-12-28 07:49:14,847 код=1 время=4.21с
+2026-12-28 07:49:14,849 контроль файлов Пустой или отсутствующий файл generated/anomalies.py
+2026-12-28 07:49:14,849 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:14,850 задача=anomaly-detection попытка=2 модель=opencode/deepseek-v4.1-flash-free
+2026-12-28 07:49:14,852 prompt sha256=e79cf405f461ed92506e43e4b8cfef6595ae2c9488a780f1bdda5f1bc12ce7be
+2026-12-28 07:49:19,186 код=1 время=4.33с
+2026-12-28 07:49:19,190 контроль файлов Пустой или отсутствующий файл generated/anomalies.py
+2026-12-28 07:49:19,191 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:19,191 задача=readings-export попытка=1 модель=opencode/flint-40b-free
+2026-12-28 07:49:19,194 prompt sha256=19873e712d47062b93b42a6222f2140cb6ee47d4f6c5fdd22fd9463e1ee24fe9
+2026-12-28 07:49:23,383 код=1 время=4.19с
+2026-12-28 07:49:23,385 контроль файлов Пустой или отсутствующий файл generated/export.py
+2026-12-28 07:49:23,386 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:23,386 задача=readings-export попытка=2 модель=opencode/glm-5.3-flash-free
+2026-12-28 07:49:23,391 prompt sha256=653952bdba3370355931994fc086f231d85dd9b6d4f189cd93e85ce7b5fdfe8d
+2026-12-28 07:49:27,422 код=1 время=4.03с
+2026-12-28 07:49:27,424 контроль файлов Пустой или отсутствующий файл generated/export.py
+2026-12-28 07:49:27,426 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:27,426 задача=meter-directory попытка=1 модель=opencode/iceman-free
+2026-12-28 07:49:27,428 prompt sha256=cafb84b7ec7062a3721a2d13a228c3bf59e5c886645333209b201e700c643593
+2026-12-28 07:49:30,834 код=1 время=3.41с
+2026-12-28 07:49:30,836 контроль файлов Пустой или отсутствующий файл generated/directory/directory.css
+2026-12-28 07:49:30,837 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:30,837 задача=meter-directory попытка=2 модель=opencode/inkling-2-small-free
+2026-12-28 07:49:30,839 prompt sha256=d6b422613dd51f08fb5f11ac7183d9a824d31f4187f7d38d63260162436484f3
+2026-12-28 07:49:34,391 код=1 время=3.55с
+2026-12-28 07:49:34,393 контроль файлов Пустой или отсутствующий файл generated/directory/directory.css
+2026-12-28 07:49:34,394 отказ 'CLI rc=1 ["{\'name\': \'UnknownError\', \'data\': {\'message\': \'Proxy refused to open a tunnel: 403 Forbidden\'}}"]'
+2026-12-28 07:49:34,394 Не прошли проверки anomaly-detection, readings-export, meter-directory
+2026-12-28 07:49:34,394 всего 28.48с
