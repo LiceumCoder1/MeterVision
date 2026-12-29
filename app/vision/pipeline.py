@@ -73,17 +73,35 @@ def windows(net, bgr, manual):
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     # Группировка светлых штрихов на тёмном фоне узкой механической шкалы.
     bright = cv2.morphologyEx(gray,cv2.MORPH_TOPHAT,np.ones((9,9),np.uint8))
-    runs = cv2.morphologyEx((bright>48).astype("uint8"),cv2.MORPH_CLOSE,np.ones((5,8),np.uint8))
+    runs = cv2.morphologyEx((bright>38).astype("uint8"),cv2.MORPH_CLOSE,np.ones((3,11),np.uint8))
     blocks,_ = cv2.findContours(runs,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
     small = []
     for c in blocks:
         x,y,bw,bh = cv2.boundingRect(c)
-        if 6<=bh<=60 and 3.2<bw/bh<10 and bw>=30 and np.mean(gray[y:y+bh,x:x+bw])<135:
-            small.append((bw,x,y,bh))
-    for bw,x,y,bh in sorted(small,reverse=True)[:3]:
+        if 5<=bh<=60 and 2.8<bw/bh<12 and bw>=28:
+            region = gray[y:y+bh,x:x+bw]
+            # Ранжируем по повторяющимся светлым штрихам и контрасту фона.
+            hits = np.max(bright[y:y+bh,x:x+bw],axis=0)>38
+            strokes = np.count_nonzero(hits[1:] & ~hits[:-1])+int(hits[0])
+            if 3<=strokes<=18 and np.median(region)<135:
+                small.append((np.std(region)*min(strokes,8),bw,x,y,bh))
+    for _,bw,x,y,bh in sorted(small,reverse=True)[:6]:
         x0,y0 = max(0,x-bh//3),max(0,y-bh//3)
         x1,y1 = min(w,x+bw+bh//3),min(h,y+bh+bh//3)
         yield bgr[y0:y1,x0:x1], (x0,y0,x1-x0,y1-y0),.96
+    # Горизонтальные кромки окна с контрастными перегородками.
+    dark = cv2.morphologyEx(gray,cv2.MORPH_BLACKHAT,np.ones((9,9),np.uint8))
+    lines = cv2.morphologyEx((dark>28).astype("uint8"),cv2.MORPH_OPEN,
+                              np.ones((1,max(15,w//18)),np.uint8))
+    edges_found,_ = cv2.findContours(lines,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+    bars = sorted((cv2.boundingRect(c) for c in edges_found),key=lambda b:-b[2])[:16]
+    pairs = []
+    for x,y,bw,bh in bars:
+        for xx,yy,ww,_ in bars:
+            if abs(x-xx)<.2*bw and abs(bw-ww)<.25*bw and .12*bw<yy-y<.4*bw:
+                pairs.append((bw,x,y,yy))
+    for bw,x,y,yy in sorted(pairs,reverse=True)[:3]:
+        yield bgr[y:yy,x:x+bw], (x,y,bw,yy-y),.93
     edges = cv2.Canny(cv2.GaussianBlur(gray,(5,5),0),45,120)
     contours,_ = cv2.findContours(edges,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)
     body = next((cv2.boundingRect(c) for c in sorted(contours,key=cv2.contourArea,reverse=True)
@@ -188,7 +206,7 @@ def recognize(net, data, digits, scale, serial="", roi=None):
             if scale and not re.search("[.,]",raw):
                 notes.append("Дробная часть по шкале и красным цифрам" if has_red else "Разделитель по разрядности прибора")
             confidence = score*prior*(.94**len(warnings))
-            if confidence < .48:
+            if confidence < .48 or (prior<1 and not has_red and scale and "." not in raw and "," not in raw and not serial):
                 continue
             if confidence < .80:
                 notes.append("Проверьте цифры на границе вращения барабанов")

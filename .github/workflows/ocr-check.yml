@@ -23,3 +23,4 @@ jobs:
       - run: python -m pytest -q
       - run: python -m ml.benchmark runtime/evaluation/wheels.json --source real --roi
       - run: python -m ml.benchmark runtime/evaluation/wheels.json --source real
+      - run: python -m ml.check_api
