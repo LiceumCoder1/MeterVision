@@ -41,7 +41,8 @@ app/
   vision/       подготовка фото и OCR
   web/          templates/ и static/ общего интерфейса
 migrations/versions/   ревизии Alembic
-models/                будущий манифест весов и лицензий
+models/                загрузка и проверка контрольных сумм ONNX
+ml/                    разметка, обучение и измерения
 installation/prompts/  задания CLI
 .opencode/skills/      навыки CLI
 scripts/               оркестратор генерации
