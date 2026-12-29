@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from decimal import Decimal
 from hashlib import sha256
@@ -18,6 +19,8 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
+from pydantic import Field
+from app.vision.pipeline import decode, Rejected
 from starlette.background import BackgroundTask
 
 from app.api.auth import Actor, audit
@@ -72,6 +75,7 @@ def photo_data(photo, r, m):
         candidate=number(r.ocr_units, m.scale),
         confidence=number(r.confidence_ppm, 6),
         error_code=r.error_code,
+        ocr=json.loads(r.ocr_details) if r.ocr_details else None,
         taken_at=iso(r.taken_at),
         uploaded_at=iso(photo.created_at),
     )
@@ -221,6 +225,8 @@ def serialize(db, m, rows):
             id=str(r.id),
             meter_id=str(m.id),
             photo_ids=photos[r.id],
+            ocr=json.loads(r.ocr_details) if r.ocr_details else None,
+            error_code=r.error_code,
             taken_at=iso(r.taken_at),
             uploaded_at=iso(r.created_at),
             confirmed_at=iso(r.confirmed_at),
@@ -268,7 +274,7 @@ def add(
         if r.status == "confirmed" and (r.taken_at, r.value_units) == (stamp, value):
             response.status_code = 200
             return single(db, m, r)
-        if r.status != "ready":
+        if r.status not in {"ready", "failed"}:
             fail(409, "photo_state", "Проверьте состояние фото")
     else:
         r = Reading(
@@ -406,3 +412,35 @@ def export_history(
         headers={"Content-Disposition": f"attachment; filename=meter-{m.id}.{format}"},
         background=BackgroundTask(stream.close),
     )
+
+
+class Region(Input):
+    x: int = Field(strict=True,ge=0)
+    y: int = Field(strict=True,ge=0)
+    width: int = Field(strict=True,ge=24)
+    height: int = Field(strict=True,ge=10)
+
+
+@router.post("/photos/{photo_id}/retry",status_code=202)
+def retry(photo_id: ID, body: Region, db: DB, actor: Actor):
+    photo, previous, meter = get_photo(db,actor,photo_id)
+    if meter.status!="active" or previous.status not in {"ready","failed"}:
+        fail(409,"photo_state","Повтор доступен после завершения OCR до подтверждения")
+    if db.scalar(select(func.count()).select_from(Reading).where(
+        Reading.author_id==actor.id,Reading.status=="queued"))>=8:
+        fail(429,"queue_full","Очередь распознавания заполнена")
+    box = [body.x,body.y,body.width,body.height]
+    try:
+        decode(photo.content,box)
+    except Rejected as exc:
+        fail(422,exc.code,str(exc))
+    # Новый черновик сохраняет неизменными исходные данные предыдущего OCR.
+    draft = Reading(meter_id=meter.id,author_id=actor.id,editor_id=actor.id,
+                    taken_at=previous.taken_at,ocr_region=json.dumps(box))
+    db.add(draft)
+    db.flush()
+    copy = ReadingImage(reading_id=draft.id,digest=photo.digest,mime=photo.mime,content=photo.content)
+    db.add(copy)
+    db.flush()
+    audit(db,actor,"photo.retry",copy.id,previous=str(photo.id),box=box)
+    return photo_data(copy,draft,meter)

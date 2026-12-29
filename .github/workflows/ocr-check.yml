@@ -20,3 +20,5 @@ jobs:
       - run: python models/fetch.py
       - run: python -m ml.real && python -m ml.baseline
       - run: python -m pytest -q
+      - run: python -m ml.benchmark runtime/evaluation/real.json --source real --roi
+      - run: python -m ml.benchmark runtime/evaluation/real.json --source real

@@ -1,5 +1,6 @@
 """Ядро API. Каталог подключаемых модулей задаётся только оператором выпуска."""
 
+from contextlib import asynccontextmanager
 import os
 import secrets
 import time
@@ -18,6 +19,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from app.api import admin, auth, meters, readings
 from app.api.common import fail
 from app.storage.db import database
+from app.vision.worker import Worker
 
 API = "/api/v1"
 
@@ -33,7 +35,17 @@ def load(path, name):
 
 
 def create_app(path=None, *, origin=None, generated=None):
-    app = FastAPI(title="MeterVision", version="1.0")
+    @asynccontextmanager
+    async def lifespan(app):
+        worker = Worker(app.state.engine)
+        worker.thread.start()
+        try:
+            yield
+        finally:
+            worker.stop.set()
+            worker.thread.join(timeout=15)
+
+    app = FastAPI(title="MeterVision", version="1.0", lifespan=lifespan)
     app.state.engine = database(path)
     origin = (origin or os.getenv("MV_ORIGIN", "http://127.0.0.1:8000")).rstrip("/")
     app.state.secure = origin.startswith("https://")

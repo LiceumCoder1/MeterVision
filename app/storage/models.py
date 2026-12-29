@@ -100,6 +100,8 @@ class Reading(Base):
     status: Mapped[str] = col(default="queued")
     confirmed_at: Mapped[int | None]
     error_code: Mapped[str | None]
+    ocr_details: Mapped[str | None]
+    ocr_region: Mapped[str | None]
     __table_args__ = (
         Check("status IN ('queued','ready','failed','confirmed')"),
         Check(
