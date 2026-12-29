@@ -163,6 +163,24 @@ def contrasts(patch):
         yield cv2.cvtColor(255-enhanced,cv2.COLOR_GRAY2BGR)
 
 
+def candidates(net,bgr,manual,scale):
+    for patch,box,prior in windows(net,bgr,manual):
+        yield patch,box,prior,False
+        if scale or manual or prior!=.96:
+            continue
+        # Если нужны только целые, перепроверяем область до красной рамки.
+        # Не укорачиваем выход модели, повторно распознаём отдельный фрагмент.
+        b,g,r=cv2.split(patch.astype(np.int16))
+        red=(r>55)&(r>g+18)&(r>b+18)
+        h,w=red.shape
+        columns=np.flatnonzero(red.sum(axis=0)>=max(2,h//10))
+        if len(columns)<2 or not .55*w<columns[0]<.95*w:
+            continue
+        end=int(columns[0])
+        x,y,_,_=box
+        yield patch[:,:end],(x,y,end,h),prior,True
+
+
 def recognize(net, data, digits, scale, serial="", roi=None):
     start = perf_counter()
     if not 0<=scale<digits<=15:
@@ -170,13 +188,13 @@ def recognize(net, data, digits, scale, serial="", roi=None):
     bgr, (ox,oy,ow,oh) = decode(data,roi)
     h,w = bgr.shape[:2]
     results = {}
-    for patch,box,prior in windows(net,bgr,roi is not None):
+    for patch,box,prior,integral in candidates(net,bgr,roi is not None,scale):
         gray = cv2.cvtColor(patch,cv2.COLOR_BGR2GRAY)
         contrast = np.percentile(gray,98)-np.percentile(gray,2)
         sharpness = cv2.Laplacian(gray,cv2.CV_32F).var()
         if contrast<20 or sharpness<6:
             continue
-        warnings = []
+        warnings = ["Только целые разряды до красной рамки"] if integral else []
         if sharpness<55:
             warnings.append("Возможен смаз")
         if np.mean(gray>248)>.1:
