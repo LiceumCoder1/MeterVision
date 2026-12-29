@@ -25,3 +25,5 @@ jobs:
       - run: python -m ml.benchmark runtime/evaluation/wheels.json --source real
       - run: python -m ml.check_api
       - run: python -m ml.synthetic && python -m ml.benchmark runtime/synthetic/synthetic.json --source synthetic
+      - run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+      - run: python -m pip install onnx && python -m ml.train runtime/synthetic/synthetic.json --epochs 1

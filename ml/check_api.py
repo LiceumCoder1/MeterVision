@@ -39,6 +39,7 @@ def main():
                              files={"files":(row["path"],(ROOT/row["path"]).read_bytes())}).json()["items"][0]
                 first=wait(photo["photo_id"])
                 print("full",row["group"],first["status"],first["candidate"])
+                assert first["status"]=="ready" and first["raw_text"]==row["expected"]
                 x,y,w,h=row["box"]
                 second=c.post(f"photos/{photo['photo_id']}/retry",
                               json=dict(x=x,y=y,width=w,height=h)).json()
