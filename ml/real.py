@@ -24,7 +24,8 @@ def download():
         with urlopen(url, timeout=30) as response:
             dest.write_bytes(response.read())
         records.append(dict(path=dest.name, source="real", split="test", group=group, kind=kind,
-                            expected=expected, scale=scale, box=box, url=url))
+                            expected=expected, scale=scale, box=box, url=url,
+                            serial="28516025" if group=="betar" else ""))
     # Отдельная выборка. Без снимков пользователей, названных в обучении wheels-v2.
     independent = [r for r in records if r["group"]!="pedro"]
     from decimal import Decimal

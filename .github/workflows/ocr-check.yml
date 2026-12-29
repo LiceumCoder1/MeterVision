@@ -17,9 +17,9 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
       - run: python -m pip install -r requirements-dev.txt opencv-python-headless onnxruntime numpy
-      - run: python models/fetch.py
+      - run: python models/fetch.py && python models/wheels.py
       - run: python -m ml.real && python -m ml.baseline
-      - run: python models/wheels.py && python -m ml.compare
+      - run: python -m ml.compare && python -m ml.diagnose
       - run: python -m pytest -q
-      - run: python -m ml.benchmark runtime/evaluation/real.json --source real --roi
-      - run: python -m ml.benchmark runtime/evaluation/real.json --source real
+      - run: python -m ml.benchmark runtime/evaluation/wheels.json --source real --roi
+      - run: python -m ml.benchmark runtime/evaluation/wheels.json --source real

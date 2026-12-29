@@ -71,6 +71,19 @@ def windows(net, bgr, manual):
         return
     # Корпус по крупному замкнутому контуру служит мягким приоритетом.
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    # Группировка светлых штрихов на тёмном фоне узкой механической шкалы.
+    bright = cv2.morphologyEx(gray,cv2.MORPH_TOPHAT,np.ones((9,9),np.uint8))
+    runs = cv2.morphologyEx((bright>48).astype("uint8"),cv2.MORPH_CLOSE,np.ones((5,8),np.uint8))
+    blocks,_ = cv2.findContours(runs,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+    small = []
+    for c in blocks:
+        x,y,bw,bh = cv2.boundingRect(c)
+        if 6<=bh<=60 and 3.2<bw/bh<10 and bw>=30 and np.mean(gray[y:y+bh,x:x+bw])<135:
+            small.append((bw,x,y,bh))
+    for bw,x,y,bh in sorted(small,reverse=True)[:3]:
+        x0,y0 = max(0,x-bh//3),max(0,y-bh//3)
+        x1,y1 = min(w,x+bw+bh//3),min(h,y+bh+bh//3)
+        yield bgr[y0:y1,x0:x1], (x0,y0,x1-x0,y1-y0),.96
     edges = cv2.Canny(cv2.GaussianBlur(gray,(5,5),0),45,120)
     contours,_ = cv2.findContours(edges,cv2.RETR_LIST,cv2.CHAIN_APPROX_SIMPLE)
     body = next((cv2.boundingRect(c) for c in sorted(contours,key=cv2.contourArea,reverse=True)
@@ -156,6 +169,16 @@ def recognize(net, data, digits, scale, serial="", roi=None):
         has_red = scale and mask[:,cut:].size and mask[:,cut:].mean()>.04
         if mask.mean()>.04 and not has_red:
             warnings.append("Проверьте границу красных разрядов")
+        ratio = patch.shape[1]/patch.shape[0]/digits
+        if .36<ratio<1.28 and (roi is not None or prior==1 or has_red):
+            wheels,certainty,moving = net.wheels.read(patch,digits)
+            parsed = interpret(wheels,digits,scale,serial)
+            # У модели ячеек нет класса «фон». Применяем лишь в окне показаний.
+            if parsed and certainty>=.72 and (not moving or certainty>=.90):
+                notes = warnings+["Разрядность задана прибором"]
+                if moving:
+                    notes.append("Переход барабана, сверьте младший разряд")
+                results[parsed] = (certainty*prior,wheels,box,notes)
         for view in contrasts(patch):
             raw,score = net.read(view)
             value = interpret(raw,digits,scale,serial)

@@ -7,8 +7,9 @@ import numpy as np
 import onnxruntime as ort
 
 from models.fetch import HASHES
+from .wheels import Wheels
 
-MODEL_ID = "PP-OCRv4-ch/rapidocr-1.4.4"
+MODEL_ID = "PP-OCRv4-ch/rapidocr-1.4.4+wheels-v2"
 WEIGHTS = Path(__file__).resolve().parents[2] / "models/weights"
 
 
@@ -26,6 +27,7 @@ class Networks:
                 raise ValueError(f"Повреждены веса {name}")
             sessions.append(ort.InferenceSession(data, options, providers=["CPUExecutionProvider"]))
         self.det, self.rec = sessions
+        self.wheels = Wheels()
         self.chars = [""] + self.rec.get_modelmeta().custom_metadata_map["character"].split("\n") + [" "]
 
     @staticmethod
