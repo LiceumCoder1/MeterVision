@@ -19,6 +19,7 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt opencv-python-headless onnxruntime numpy
       - run: python models/fetch.py
       - run: python -m ml.real && python -m ml.baseline
+      - run: python models/wheels.py && python -m ml.compare
       - run: python -m pytest -q
       - run: python -m ml.benchmark runtime/evaluation/real.json --source real --roi
       - run: python -m ml.benchmark runtime/evaluation/real.json --source real

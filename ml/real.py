@@ -25,6 +25,24 @@ def download():
             dest.write_bytes(response.read())
         records.append(dict(path=dest.name, source="real", split="test", group=group, kind=kind,
                             expected=expected, scale=scale, box=box, url=url))
+    # Отдельная выборка. Без снимков пользователей, названных в обучении wheels-v2.
+    independent = [r for r in records if r["group"]!="pedro"]
+    from decimal import Decimal
+    base = WATER+"meter_readings/"
+    with urlopen("https://raw.githubusercontent.com/"+base+"readings.json",timeout=30) as f:
+        labels=json.load(f)
+    for r in labels:
+        name=r["image"]
+        if not name.startswith(("zapadee-","tolbag-","grandalos-")):
+            continue
+        url="https://raw.githubusercontent.com/"+base+name
+        with urlopen(url,timeout=30) as f:
+            (ROOT/name).write_bytes(f.read())
+        x,y,x2,y2=r["box"]
+        digits=str(int(Decimal(r["value"])*10**r["decimals"])).zfill(r["digits"])
+        independent.append(dict(path=name,source="real",split="test",group=name.split("-")[0],
+            kind="water",expected=digits,scale=r["decimals"],box=[x,y,x2-x,y2-y],url=url))
+    (ROOT/"wheels.json").write_text(json.dumps(independent,indent=2))
     (ROOT/"real.json").write_text(json.dumps(records, indent=2))
 
 
