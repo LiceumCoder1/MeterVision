@@ -172,7 +172,7 @@ def test_flow(server):
             snap(p, "capture")
         p.set_viewport_size({"width": 390, "height": 844})
         p.evaluate(
-            "navigator.mediaDevices.getUserMedia=async()=>{throw new Error('denied')}"
+            "() => { navigator.mediaDevices.getUserMedia=async()=>{throw new Error('denied')} }"
         )
         p.click("#camera")
         expect(p.locator("#notice")).to_contain_text("галереи")
