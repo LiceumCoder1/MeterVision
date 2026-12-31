@@ -1,10 +1,29 @@
 <!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MeterVision</title>
-  {% block head %}{% endblock %}
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeterVision · Учёт ресурсов</title>
+<link rel="stylesheet" href="/static/style.css">
+{% block head %}{% endblock %}
 </head>
-<body>{% block content %}{% endblock %}{% block scripts %}{% endblock %}</body>
-</html>
+{% macro icon(id) %}<svg class="icon" aria-hidden="true"><use href="/static/vendor/icons.svg#{{ id }}"></use></svg>{% endmacro %}
+{% macro logo() %}<a class="brand" href="/"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" fill="#2879ff" rx="11"/><path d="M7 23a12 12 0 1 1 22 0" stroke="white" stroke-width="3" stroke-linecap="round"/><path d="M18 22l6-9" stroke="#75f4ff" stroke-width="3" stroke-linecap="round"/><circle cx="18" cy="22" r="3" fill="white"/></svg>MeterVision</a>{% endmacro %}
+<body data-page="{{page}}" data-meter="{{meter_id}}" data-user="{{viewer.id if viewer else ''}}" data-analysis="{{analysis|int}}">
+{% if viewer %}
+<header><button id="menu" aria-label="Меню" aria-expanded="false">{{icon('menu')}}</button>{{logo()}}<a href="/capture" aria-label="Снять показания">{{icon('camera')}}</a></header>
+<div id="shade" hidden></div>
+<aside>
+{{logo()}}
+<nav aria-label="Основное меню">
+{% for key,path,symbol,title in [('home','/','house','Главная'),('meters','/meters','gauge','Приборы учёта'),('capture','/capture','camera','Снять показания'),('history','/history','history','История показаний'),('notifications','/notifications','bell','Уведомления'),('profile','/profile','user-round','Профиль'),('admin','/admin','shield-check','Администрирование')] %}
+{% if key!='admin' or viewer.role=='admin' %}
+<a href="{{path}}" {% if key==page %}aria-current="page"{% endif %}>{{icon(symbol)}}{{title}}{% if key=='notifications' %}<b id="unread"></b>{% endif %}</a>
+{% endif %}{% endfor %}
+</nav>
+<div class="account"><span class="avatar">{{viewer.login[0]|upper}}</span><div>{{viewer.login}}<small>{{'Администратор' if viewer.role=='admin' else 'Пользователь'}}</small></div><button id="exit" aria-label="Выйти" title="Выйти">{{icon('log-out')}}</button></div>
+</aside>
+{% endif %}
+<main><div id="notice" role="alert" hidden></div>
+{% block content %}{% endblock %}</main>
+<script type="module" src="/static/common.js"></script>
+{% block scripts %}{% endblock %}
+</body></html>

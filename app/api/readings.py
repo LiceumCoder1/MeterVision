@@ -168,8 +168,11 @@ def upload(
 
 
 @router.get("/photos/{photo_id}")
-def photo_status(photo_id: ID, actor: Actor, db: DB):
-    return photo_data(*get_photo(db, actor, photo_id))
+def photo_status(photo_id: ID, actor: Actor, db: DB, request: Request):
+    photo, row, meter = get_photo(db, actor, photo_id)
+    worker = getattr(request.app.state, "worker", None)
+    return dict(**photo_data(photo, row, meter), meter_id=str(meter.id),
+                processing=row.status == "queued" and getattr(worker, "current_id", None) == row.id)
 
 
 @router.get("/photos/{photo_id}/content")

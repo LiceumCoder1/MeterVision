@@ -20,6 +20,7 @@ class Worker:
         self.engine = engine
         self.factory = factory
         self.net = None
+        self.current_id = None
         self.stop = Event()
         self.thread = Thread(target=self.loop, daemon=True, name="meter-ocr")
 
@@ -29,6 +30,7 @@ class Worker:
                 if not self.process_one():
                     self.stop.wait(.5)
             except Exception:
+                self.current_id = None
                 log.exception("Ошибка очереди OCR")
                 self.stop.wait(2)
 
@@ -43,6 +45,7 @@ class Worker:
             dial = meter.mechanism == "dial"
             images = list(db.scalars(select(ReadingImage.id).where(
                 ReadingImage.reading_id==key).order_by(ReadingImage.id)))
+        self.current_id = key
         started = perf_counter()
         result = None
         failure = Rejected("missing_photo","Снимок не найден")
@@ -71,6 +74,7 @@ class Worker:
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             row = db.get(Reading,key)
             if not row or row.status!="queued" or row.ocr_region!=region:
+                self.current_id = None
                 return True
             if result is None:
                 row.status = "failed"
@@ -79,4 +83,5 @@ class Worker:
             else:
                 record_ocr(db,key,result.raw,result.value,result.confidence)
             row.ocr_details = json.dumps(details,ensure_ascii=False)
+        self.current_id = None
         return True

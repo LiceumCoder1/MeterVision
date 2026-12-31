@@ -10,14 +10,13 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from app.web.pages import mount
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.api import admin, auth, meters, readings
-from app.api.common import fail
 from app.storage.db import database
 from app.vision.worker import Worker
 
@@ -38,6 +37,7 @@ def create_app(path=None, *, origin=None, generated=None):
     @asynccontextmanager
     async def lifespan(app):
         worker = Worker(app.state.engine)
+        app.state.worker = worker
         worker.thread.start()
         try:
             yield
@@ -107,6 +107,8 @@ def create_app(path=None, *, origin=None, generated=None):
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
+        if exc.status_code == 401 and not request.url.path.startswith(API):
+            return RedirectResponse("/login?expired=1", status_code=303)
         if isinstance(exc.detail, dict) and "code" in exc.detail:
             return error(request, exc.status_code, **exc.detail)
         return error(request, exc.status_code, "http", "Ошибка запроса")
@@ -142,23 +144,7 @@ def create_app(path=None, *, origin=None, generated=None):
             conn.execute(text("SELECT id FROM anomaly_settings LIMIT 1")).scalar_one()
         return Response(status_code=204 if directory else 503)
 
-    @app.get("/meters", response_class=HTMLResponse)
-    def render_directory(request: Request, actor: auth.Actor):
-        if not directory:
-            fail(503, "directory_missing", "Справочник ещё не установлен")
-        env = Environment(
-            loader=FileSystemLoader(
-                [directory, Path(__file__).parent / "web/templates"]
-            ),
-            autoescape=True,
-            undefined=StrictUndefined,
-        )
-        return env.get_template("index.html").render(
-            viewer=auth.public(actor),
-            csrf_token=request.cookies.get("mv_csrf", ""),
-            api_base=API,
-        )
-
+    mount(app, directory, API)
     return app
 
 

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="heading"><div><h1>{{dict(home='Главная',capture='Снять показания',history='История показаний',profile='Профиль',admin='Администрирование',meters='Приборы учёта',notifications='Уведомления')[page]}}</h1>
+{% if page=='home' %}<span id="today"></span>{% endif %}</div>
+{% if page in ['home','history'] %}<a class="button primary" href="/capture">{{icon('camera')}}Снять показания</a>{% endif %}</div>
+{% if page=='profile' %}
+<section class="card stack"><h2>{{viewer.login}}</h2><p>{{'Администратор' if viewer.role=='admin' else 'Пользователь'}} · Дата регистрации {{viewer.created_at[:10]}}</p><button id="logout">{{icon('log-out')}}Выйти из аккаунта</button></section>
+{% elif page=='admin' %}<div class="card empty">Панель администратора пока недоступна.</div>
+{% elif page=='meters' %}<div class="card empty">Справочник ещё не установлен. Для подключения требуется модуль OpenCode.</div>
+{% elif page=='capture' %}{% include 'capture.html' %}
+{% elif page=='notifications' %}<section class="card" id="feed"></section>
+{% else %}
+{% if page=='home' %}
+<section class="metrics" id="metrics"></section>
+<div class="columns"><section class="card"><div class="row"><h2>Динамика расхода</h2>
+<select id="period" aria-label="Период"><option value="7">За 7 дней</option><option value="30" selected>За 30 дней</option><option value="90">За 90 дней</option><option value="365">За год</option></select></div>
+<div class="legend"><span>Вода, м³</span><span>Электроэнергия, кВт·ч</span></div>
+<div class="plot"><canvas></canvas></div></section>
+<section class="card"><div class="row"><h2>Последние действия</h2>{{icon('clock-3')}}</div><div id="actions"></div></section></div>
+<section class="card"><div class="row"><h2>Последние показания</h2><a href="/history">Вся история {{icon('arrow-right')}}</a></div>
+{% else %}
+<form id="filters" class="card row">
+<label>Поиск<input type="search" id="search" placeholder="Номер, название, показание"></label>
+<label>Ресурс<select id="kind"><option value="">Все ресурсы</option><option value="water">Вода</option><option value="electricity">Электроэнергия</option></select></label>
+<label>Прибор<select id="meter"></select></label>
+<label>С даты<input type="date" id="start"></label><label>По дату<input type="date" id="end"></label>
+</form>
+<section class="card"><div class="row"><h2>Динамика по прибору</h2>
+<select id="mode" aria-label="Вид графика"><option value="consumption">Расход между замерами</option><option value="value">Накопленные показания</option><option value="daily">Среднесуточный расход</option></select></div>
+<div class="plot"><canvas></canvas></div></section>
+<section class="card"><div class="row"><select id="sort" aria-label="Сортировка"><option value="desc">Сначала новые</option><option value="asc">Сначала старые</option><option value="value">По показанию ↑</option></select><div class="row"><button data-format="csv">{{icon('download')}}CSV</button><button data-format="xlsx">{{icon('download')}}Excel</button></div></div>
+{% endif %}
+<div id="rows" aria-live="polite">Загрузка…</div>
+</section>
+{% if page=='home' %}<section class="card"><div class="row"><h2>Уведомления</h2><a href="/notifications">Все {{icon('arrow-right')}}</a></div><div id="feed"></div></section>{% endif %}
+<dialog><div class="row"><h2>Детали показания</h2><button aria-label="Закрыть" onclick="this.closest('dialog').close()">{{icon('x')}}</button></div><div id="detail"></div></dialog>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if page in ['home','history'] %}<script src="/static/vendor/chart.umd.js"></script>{% endif %}
+{% if page in ['home','history','notifications'] %}<script type="module" src="/static/dashboard.js"></script>{% elif page=='capture' %}<script type="module" src="/static/capture.js"></script>{% endif %}
+{% endblock %}

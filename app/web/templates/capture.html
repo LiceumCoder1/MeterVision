@@ -1,0 +1,19 @@
+<form class="card stack" id="upload">
+<div class="fields">
+<label>Прибор учёта<select id="meter" required><option value="">Выберите прибор</option></select></label>
+<label>Дата и время измерения<input type="datetime-local" step="1" id="stamp" required></label>
+</div>
+<p class="muted" id="hint"></p>
+<div id="drop">
+<i class="blue">{{icon('cloud-upload')}}</i><h2>Добавьте фото счётчика</h2>
+<p>Перетащите сюда до 8 снимков JPEG или PNG. До 10 МБ и 16 Мп каждый.</p>
+<div class="row"><button type="button" class="primary" id="camera">{{icon('camera')}}Камера</button>
+<button type="button" id="gallery">{{icon('images')}}Выбрать файлы</button></div>
+<input type="file" id="files" accept="image/jpeg,image/png" multiple hidden>
+<input type="file" id="snap" accept="image/*" capture="environment" hidden>
+</div>
+<div class="stack" id="previews"></div>
+<button class="primary" id="send" disabled>{{icon('scan-line')}}Распознать</button>
+</form>
+<dialog id="live"><video autoplay muted playsinline></video><div class="row"><button id="cancel">Отмена</button><button id="shoot" class="primary">{{icon('camera')}}Снять</button></div></dialog>
+<section id="results" class="stack" aria-live="polite"></section>

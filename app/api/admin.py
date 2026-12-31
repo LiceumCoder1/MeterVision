@@ -168,6 +168,9 @@ def notifications(actor: Actor, db: DB, page: Paging):
         lambda n: dict(
             id=str(n.id),
             reading_id=str(n.reading_id),
+            meter_id=str(db.get(Reading, n.reading_id).meter_id),
+            kind="anomaly",
+            severity="warning",
             message=n.message,
             read_at=iso(n.read_at),
             created_at=iso(n.created_at),

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+{% set signup = page=='register' %}
+<section class="auth">{{logo()}}
+<form class="card stack" id="auth">
+<h1>{{'Регистрация' if signup else 'Вход в систему'}}</h1>
+<label>Логин<input name="login" required minlength="3" maxlength="64" autocomplete="username" placeholder="Введите логин"></label>
+<label>Пароль<span class="password"><input type="password" required name="password" minlength="10" maxlength="128" autocomplete="{{'new-password' if signup else 'current-password'}}" placeholder="От 10 символов"><button type="button" aria-label="Показать пароль" id="show">{{icon('eye')}}</button></span></label>
+{% if signup %}<details><summary>Есть приглашение администратора</summary><label>Одноразовый код<input name="invite" type="password" minlength="24" maxlength="128" autocomplete="off"></label></details>{% endif %}
+<div class="error" role="alert" hidden></div>
+<button class="primary">{{'Зарегистрироваться' if signup else 'Войти'}} {{icon('arrow-right')}}</button>
+<a class="center" href="{{'/login' if signup else '/register'}}">{{'Войти в аккаунт' if signup else 'Создать аккаунт'}}</a>
+</form></section>
+{% endblock %}

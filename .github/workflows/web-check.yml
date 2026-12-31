@@ -1,0 +1,30 @@
+name: Проверка веб-интерфейса
+on:
+  push:
+    branches: [feature/web-ui]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python models/fetch.py && python models/wheels.py
+      - run: |
+          mkdir -p runtime/evaluation
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/oleost/VisionState/d8a2de3b6df2217437a0797a53f680987746839a/visionstate/backend/tests/assets/meter_readings/zapadee-0045.jpg -o runtime/evaluation/zapadee-0045.jpg
+      - run: MV_REAL_OCR=1 python -m pytest -q tests/e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chromium
+          path: runtime/screens/
