@@ -171,7 +171,8 @@ $("#upload").onsubmit = async (e) => {
   form.inert = false;
   preview();
 };
-async function track(card, id, draft) {
+async function track(card, id, measurement) {
+  card.updateRevision = null;
   jobs.set(id, card);
   const path = "/photos/" + id;
   const el = (s) => card.querySelector(s);
@@ -192,14 +193,8 @@ async function track(card, id, draft) {
       return;
     }
     const m = await api("/meters/" + data.meter_id);
-    const previous = (
-      await api(
-        "/meters/" +
-          m.id +
-          "/readings?direction=desc&limit=1&to=" +
-          encodeURIComponent(data.taken_at),
-      )
-    ).items[0];
+    let previous;
+    const taken = measurement || data.taken_at;
     const read = data.status === "ready";
     card.innerHTML = `<div class="row"><h2>${esc(label(m))}</h2><span class="pill ${read ? "ok" : "danger"}">${read ? "Распознавание завершено" : "Ошибка распознавания"}</span></div>
    <div class="fields"><div>
@@ -211,13 +206,15 @@ async function track(card, id, draft) {
     <div>Строка OCR · <b class="raw">${esc(data.raw_text)}</b><br>Распознано · ${esc(data.candidate)} ${m.unit}</div>
     ${read ? `<div>Уверенность · ${Math.round(Number(data.confidence) * 100)} %<small>Оценка модели, не гарантия точности</small></div>` : ""}
     <div class="warning">${read && Number(data.confidence) < 0.8 ? "Низкая уверенность. Проверьте цифры. " : ""}${esc(data.ocr?.message || data.ocr?.warnings?.join(". ") || "")}</div>
-    <div>Предыдущее · ${previous ? esc(previous.value) + " " + m.unit + " · " + date(previous.taken_at) : "нет"}<br>Измерение · ${date(data.taken_at)}</div>
+    <label>Дата измерения<input class="measured" type="datetime-local" step="1" required value="${local(new Date(taken))}"></label>
+    <div class="previous"></div>
     <label>Итоговое значение, ${m.unit}<input name="value" required inputmode="decimal" value="${esc(data.candidate ?? "")}" placeholder="Введите вручную"></label>
     <div class="delta"></div>
     <button class="primary confirm">${icon("check")}Подтвердить показание</button>
    </form></div><div role="alert" class="error" hidden></div>`;
     const error = el(".error"),
-      field = el("input");
+      field = el("[name=value]"),
+      measured = el(".measured");
     function delta() {
       el(".delta").textContent = "";
       if (!field.value) return;
@@ -242,7 +239,34 @@ async function track(card, id, draft) {
         el(".delta").textContent = e.message;
       }
     }
-    if (draft !== undefined) field.value = draft;
+    let sequence = 0;
+    async function updatePrevious() {
+      const request = ++sequence;
+      previous = null;
+      delta();
+      el(".previous").textContent = "";
+      if (!measured.value) return;
+      try {
+        const result = await api(
+          "/meters/" +
+            m.id +
+            "/readings?direction=desc&limit=1&to=" +
+            encodeURIComponent(iso(measured.value)),
+        );
+        if (request !== sequence || !card.contains(measured)) return;
+        previous = result.items[0];
+        el(".previous").textContent =
+          "Предыдущее · " +
+          (previous
+            ? previous.value + " " + m.unit + " · " + date(previous.taken_at)
+            : "нет");
+        delta();
+      } catch (e) {
+        if (request === sequence) show(e, error);
+      }
+    }
+    measured.onchange = updatePrevious;
+    updatePrevious();
     field.oninput = delta;
     delta();
     await el("img").decode();
@@ -258,7 +282,11 @@ async function track(card, id, draft) {
         async () => {
           const result = await api(path + "/retry", "POST", getBox());
           jobs.delete(id);
-          track(card, result.photo_id);
+          track(
+            card,
+            result.photo_id,
+            measured.value ? iso(measured.value) : undefined,
+          );
           remember();
         },
         error,
@@ -274,7 +302,7 @@ async function track(card, id, draft) {
           const saved = await api("/meters/" + m.id + "/readings", "POST", {
             photo_id: id,
             revision: m.revision,
-            taken_at: data.taken_at,
+            taken_at: iso(measured.value),
             value: amount(field, m),
           });
           jobs.delete(id);
@@ -282,22 +310,16 @@ async function track(card, id, draft) {
           card.innerHTML = `<div class="row"><b class="ok">Показание подтверждено · ${saved.value} ${m.unit}</b><a href="/meters/${m.id}/history">История прибора ${icon("arrow-right")}</a></div>`;
           for (const sibling of jobs.values())
             if (sibling !== card && sibling.updateRevision)
-              sibling.updateRevision(m.id, m.revision, saved);
+              sibling.updateRevision(m.id, m.revision, saved.revision);
         },
         error,
       );
       card.inert = false;
     };
-    card.updateRevision = (mid, old, saved) => {
+    card.updateRevision = (mid, old, revision) => {
       if (mid !== m.id || old !== m.revision) return;
-      m.revision = saved.revision;
-      if (
-        saved.taken_at < data.taken_at &&
-        (!previous || saved.taken_at > previous.taken_at)
-      ) {
-        const input = field.value;
-        track(card, id, input);
-      }
+      m.revision = revision;
+      updatePrevious();
     };
   } catch (e) {
     card.innerHTML = `<div class="error">${esc(e.message)}</div><button>Повторить запрос</button>`;

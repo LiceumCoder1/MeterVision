@@ -1,24 +1,24 @@
 """Ядро API. Каталог подключаемых модулей задаётся только оператором выпуска."""
 
-from contextlib import asynccontextmanager
 import os
 import secrets
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import RedirectResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from app.web.pages import mount
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.api import admin, auth, meters, readings
 from app.storage.db import database
 from app.vision.worker import Worker
+from app.web.pages import mount
 
 API = "/api/v1"
 
@@ -108,7 +108,10 @@ def create_app(path=None, *, origin=None, generated=None):
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
         if exc.status_code == 401 and not request.url.path.startswith(API):
-            return RedirectResponse("/login?expired=1", status_code=303)
+            return RedirectResponse(
+                "/login?expired=1" if request.cookies.get("mv_session") else "/login",
+                status_code=303,
+            )
         if isinstance(exc.detail, dict) and "code" in exc.detail:
             return error(request, exc.status_code, **exc.detail)
         return error(request, exc.status_code, "http", "Ошибка запроса")

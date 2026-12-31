@@ -121,7 +121,7 @@ def test_flow(server):
         p.on("pageerror", lambda e: errors.append(str(e)))
         p.set_default_timeout(10000)
         p.goto("/")
-        expect(p).to_have_url(url + "/login?expired=1")
+        expect(p).to_have_url(url + "/login")
         p.click(".auth a.center")
         fill(p)
         expect(p.locator("nav a[href='/admin']")).to_have_count(0)
@@ -153,6 +153,9 @@ def test_flow(server):
             p.goto("/meters/1/history")
             p.wait_for_selector("tbody tr")
             snap(p, "history")
+            p.fill("#search", "818")
+            expect(p.locator("tbody tr")).to_have_count(1)
+            p.fill("#search", "")
             p.click("#next")
             expect(p.locator("tbody tr")).to_have_count(2)
             for mode in ("daily", "value"):
@@ -168,6 +171,11 @@ def test_flow(server):
             p.set_input_files("#files", str(PHOTO))
             snap(p, "capture")
         p.set_viewport_size({"width": 390, "height": 844})
+        p.evaluate(
+            "navigator.mediaDevices.getUserMedia=async()=>{throw new Error('denied')}"
+        )
+        p.click("#camera")
+        expect(p.locator("#notice")).to_contain_text("галереи")
         p.set_input_files(
             "#files",
             {"name": "bad.png", "mimeType": "image/png", "buffer": b"not a photo"},
@@ -188,6 +196,7 @@ def test_flow(server):
             p.set_viewport_size({"width": w, "height": h})
             snap(p, "result")
         p.set_viewport_size({"width": 390, "height": 844})
+        p.wait_for_function("document.querySelector('.clear').onclick !== null")
         p.click(".clear")
         img = p.locator(".frame img")
         img.scroll_into_view_if_needed()
@@ -222,10 +231,15 @@ def test_flow(server):
         p.wait_for_selector(".confirm", timeout=30000)
         if REAL:
             expect(p.locator(".raw")).to_have_text("00980")
+        expect(p.locator(".previous")).to_contain_text("818")
+        p.fill("[name=value]", "12.5")
+        p.click(".confirm")
+        expect(p.locator("#results .error")).to_contain_text("после")
         p.fill("[name=value]", "1")
         p.click(".confirm")
         expect(p.locator("#results .error")).to_contain_text("соседних")
         p.fill("[name=value]", "981")
+        expect(p.locator(".delta")).to_contain_text("163 м³")
         p.click(".confirm")
         p.click("#results a")
         p.click("tbody tr:first-child button")
