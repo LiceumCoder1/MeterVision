@@ -254,6 +254,13 @@ function selected() {
       ),
   );
 }
+function compareValue(a, b) {
+  const key = (s) => {
+    const [whole, fraction = ""] = s.split(".");
+    return whole.padStart(15, "0") + fraction.padEnd(14, "0");
+  };
+  return key(a).localeCompare(key(b));
+}
 function render() {
   show(null);
   let rows;
@@ -284,9 +291,7 @@ function render() {
   );
   if ($("#sort").value === "asc") rows.reverse();
   if ($("#sort").value === "value")
-    rows.sort((a, b) =>
-      a.value.localeCompare(b.value, "en", { numeric: true }),
-    );
+    rows.sort((a, b) => compareValue(a.value, b.value));
   table(rows);
 }
 function table(rows) {
@@ -396,16 +401,13 @@ async function feed() {
 }
 async function init() {
   meters = await all("/meters?owner_id=" + state.user);
-  if (!home)
-    meters.push(
-      ...(await all("/meters?status=archived&owner_id=" + state.user)),
-    );
+  meters.push(...(await all("/meters?status=archived&owner_id=" + state.user)));
   if ($("#feed")) await feed();
   if (state.page === "notifications") return;
   if (state.meter && !meters.some((m) => m.id === state.meter))
     meters.push(await api("/meters/" + state.meter));
   for (const m of meters) {
-    const rows = await all("/meters/" + m.id + "/readings");
+    const rows = await all("/meters/" + m.id + "/readings?direction=desc");
     rows.forEach((r, i) => {
       r.m = m;
       const prev = rows[i + 1];

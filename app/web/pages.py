@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from app.api.auth import Actor, Admin, public
 from app.api.common import DB, ID, iso
 from app.api.meters import get_meter
-from app.storage.models import AuditLog, Reading, ReadingImage, Notification
+from app.storage.models import AuditLog, Notification, Reading, ReadingImage
 
 ROOT = Path(__file__).parent
 
@@ -23,19 +23,21 @@ def activity(db: DB, actor: Actor):
         .order_by(AuditLog.id.desc())
         .limit(5)
     )
-    return dict(
-        actions=[dict(action=a.action, created_at=iso(a.created_at)) for a in logs],
-        queued=db.scalar(
+    return {
+        "actions": [
+            {"action": a.action, "created_at": iso(a.created_at)} for a in logs
+        ],
+        "queued": db.scalar(
             select(func.count(ReadingImage.id))
             .join(Reading)
             .where(Reading.author_id == actor.id, Reading.status == "queued")
         ),
-        unread=db.scalar(
+        "unread": db.scalar(
             select(func.count(Notification.id)).where(
                 Notification.user_id == actor.id, Notification.read_at.is_(None)
             )
         ),
-    )
+    }
 
 
 def mount(app, directory, api):

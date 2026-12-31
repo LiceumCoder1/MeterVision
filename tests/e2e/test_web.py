@@ -6,13 +6,14 @@ import socket
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Thread
 
 import pytest
 import uvicorn
-from playwright.sync_api import sync_playwright, expect
-from threading import Thread
+from playwright.sync_api import expect, sync_playwright
+
 from app.main import create_app
 
 SIZES = [(1366, 768), (360, 800), (390, 844), (768, 1024), (1920, 1080)]
@@ -86,14 +87,14 @@ def seed(p):
     ):
         meter = post(
             "meters",
-            dict(
-                kind=resource,
-                location="Кухня",
-                name=name,
-                serial=f"00{421865 + j}",
-                digits=5,
-                scale=0,
-            ),
+            {
+                "kind": resource,
+                "location": "Кухня",
+                "name": name,
+                "serial": f"00{421865 + j}",
+                "digits": 5,
+                "scale": 0,
+            },
         )
         value = [740, 14320, 412][j]
         for i in range(12):
@@ -103,11 +104,11 @@ def seed(p):
             value += [3, 6, 5, 7, 4, 8, 7, 10, 6, 8, 5, 9][(i + j * 4) % 12] * (j + 1)
             meter = post(
                 f"meters/{j + 1}/readings",
-                dict(
-                    revision=meter["revision"],
-                    value=str(value),
-                    taken_at=stamp.isoformat(),
-                ),
+                {
+                    "revision": meter["revision"],
+                    "value": str(value),
+                    "taken_at": stamp.isoformat(),
+                },
             )
 
 
@@ -132,7 +133,7 @@ def test_flow(server):
         assert p.goto("/meters").status == 503
         expect(p.locator("main")).to_contain_text("ещё не установлен")
         for w, h in SIZES:
-            p.set_viewport_size(dict(width=w, height=h))
+            p.set_viewport_size({"width": w, "height": h})
             p.goto("/login")
             snap(p, "login")
             p.goto("/")
@@ -166,22 +167,27 @@ def test_flow(server):
             p.select_option("#meter", "1")
             p.set_input_files("#files", str(PHOTO))
             snap(p, "capture")
-        p.set_viewport_size(dict(width=390, height=844))
+        p.set_viewport_size({"width": 390, "height": 844})
         p.set_input_files(
-            "#files", dict(name="bad.png", mimeType="image/png", buffer=b"not a photo")
+            "#files",
+            {"name": "bad.png", "mimeType": "image/png", "buffer": b"not a photo"},
         )
+        p.evaluate("""window.loadingSeen=false
+          new MutationObserver(()=>{if(document.querySelector('#results .loading')) window.loadingSeen=true})
+          .observe(document.querySelector('#results'),{childList:true,subtree:true})""")
         p.click("#send")
-        expect(p.locator(".preview")).to_contain_text("JPEG")
         expect(p.locator(".preview")).to_have_count(1)
+        expect(p.locator(".preview")).to_contain_text("JPEG")
         p.click(".preview button")
-        expect(p.locator("#results .loading")).to_be_visible()
         p.wait_for_selector(".retry", timeout=30000)
+        assert p.evaluate("window.loadingSeen")
+        expect(p.locator("#results")).to_contain_text("Предыдущее · 818")
         if REAL:
             expect(p.locator(".raw")).to_have_text("00980")
         for w, h in SIZES:
-            p.set_viewport_size(dict(width=w, height=h))
+            p.set_viewport_size({"width": w, "height": h})
             snap(p, "result")
-        p.set_viewport_size(dict(width=390, height=844))
+        p.set_viewport_size({"width": 390, "height": 844})
         p.click(".clear")
         img = p.locator(".frame img")
         img.scroll_into_view_if_needed()
@@ -189,9 +195,10 @@ def test_flow(server):
         nw, nh = img.evaluate("im=>[im.naturalWidth,im.naturalHeight]")
 
         def pt(x, y):
-            return dict(
-                x=box["x"] + x * box["width"] / nw, y=box["y"] + y * box["height"] / nh
-            )
+            return {
+                "x": box["x"] + x * box["width"] / nw,
+                "y": box["y"] + y * box["height"] / nh,
+            }
 
         cdp = p.context.new_cdp_session(p)
         for action, coords in [
@@ -199,16 +206,18 @@ def test_flow(server):
             ("touchMove", [pt(505, 136)]),
             ("touchEnd", []),
         ]:
-            cdp.send("Input.dispatchTouchEvent", dict(type=action, touchPoints=coords))
+            cdp.send(
+                "Input.dispatchTouchEvent", {"type": action, "touchPoints": coords}
+            )
         expect(p.locator(".rect")).to_be_visible()
-        p.set_viewport_size(dict(width=1366, height=768))
+        p.set_viewport_size({"width": 1366, "height": 768})
         with p.expect_response("**/photos/*/retry") as result:
             p.click(".retry")
         assert result.value.status == 202, result.value.text()
         coords = result.value.request.post_data_json
         assert all(
             abs(coords[k] - v) <= 2
-            for k, v in dict(x=66, y=18, width=439, height=118).items()
+            for k, v in {"x": 66, "y": 18, "width": 439, "height": 118}.items()
         )
         p.wait_for_selector(".confirm", timeout=30000)
         if REAL:

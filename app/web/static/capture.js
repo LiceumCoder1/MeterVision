@@ -196,7 +196,7 @@ async function track(card, id, draft) {
       await api(
         "/meters/" +
           m.id +
-          "/readings?limit=1&to=" +
+          "/readings?direction=desc&limit=1&to=" +
           encodeURIComponent(data.taken_at),
       )
     ).items[0];
