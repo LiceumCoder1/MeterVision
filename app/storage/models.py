@@ -30,6 +30,7 @@ class User(Base):
     login_norm: Mapped[str] = col(unique=True)
     password_hash: Mapped[str]
     role: Mapped[str] = col(default="user")
+    revision: Mapped[int] = col(default=1, server_default="1")
     blocked: Mapped[bool] = col(default=False)
     __table_args__ = (Check("role IN ('admin','user')"),)
 
@@ -121,6 +122,7 @@ class Reading(Base):
             unique=True,
             sqlite_where=text("status='confirmed'"),
         ),
+        Index("ix_reading_period", "status", "taken_at"),
         Index("ix_history", "meter_id", "status", "taken_at"),
     )
 
@@ -137,10 +139,12 @@ class ReadingImage(Base):
 class AnomalySettings(Base):
     __tablename__ = "anomaly_settings"
     author_id: Mapped[int | None] = col(FK("users.id"))
+    kind: Mapped[str | None]
     growth_percent_bp: Mapped[int]
     min_seconds: Mapped[int]
     max_seconds: Mapped[int]
     __table_args__ = (
+        Index("ix_policy_resource", "kind", "id"),
         Check("growth_percent_bp>=0 AND min_seconds>=0 AND max_seconds>=min_seconds"),
     )
 
@@ -152,6 +156,7 @@ class Anomaly(Base):
     kind: Mapped[str]
     message: Mapped[str]
     __table_args__ = (
+        Index("ix_events_time", "created_at"),
         Unique("reading_id", "kind"),
         Check("kind IN ('growth','interval')"),
     )
@@ -171,6 +176,7 @@ class AuditLog(Base):
     action: Mapped[str]
     target_id: Mapped[int]
     details: Mapped[str]
+    __table_args__ = (Index("ix_audit_time", "created_at"),)
 
 
 class BillingEvent(Base):

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import Field
 from sqlalchemy import func, select
 
+from app.api import analytics
 from app.api.auth import Actor, Admin, audit
 from app.api.common import DB, ID, Amount, Input, Instant, Paging, fail, iso
 from app.api.meters import Kind
@@ -21,9 +22,12 @@ from app.storage.models import (
 )
 
 router = APIRouter()
+router.include_router(analytics.router)
 
 
 class Thresholds(Input):
+    kind: Kind | None = None
+    revision: ID | None = None
     growth_percent: Amount
     min_seconds: int = Field(strict=True, ge=0, le=2147483647)
     max_seconds: int = Field(strict=True, ge=0, le=2147483647)
@@ -32,6 +36,7 @@ class Thresholds(Input):
 def describe(s):
     return dict(
         id=str(s.id),
+        kind=s.kind,
         growth_percent=number(s.growth_percent_bp, 2),
         min_seconds=s.min_seconds,
         max_seconds=s.max_seconds,
@@ -39,15 +44,31 @@ def describe(s):
 
 
 @router.get("/admin/policy")
-def policy(actor: Admin, db: DB):
-    return describe(settings(db))
+def policy(actor: Admin, db: DB, request: Request, kind: Kind | None = None):
+    query = (
+        select(func.count(Reading.id))
+        .join(Meter)
+        .where(Reading.status == "confirmed", Meter.analyzed_policy_id.is_(None))
+    )
+    if kind:
+        query = query.where(Meter.kind == kind)
+    pending = db.scalar(query)
+    return dict(
+        **describe(settings(db, kind)),
+        pending=pending,
+        status="pending" if pending or not request.app.state.analyzer else "complete",
+    )
 
 
 @router.put("/admin/policy", status_code=202)
 def configure(body: Thresholds, actor: Admin, db: DB, request: Request):
     if body.min_seconds > body.max_seconds:
         fail(422, "interval", "Неверные границы интервала")
+    prior = settings(db, body.kind)
+    if body.revision is not None and prior.id != body.revision:
+        fail(409, "conflict", "Настройки уже изменены. Загрузите актуальную версию")
     s = AnomalySettings(
+        kind=body.kind,
         author_id=actor.id,
         growth_percent_bp=units(body.growth_percent, 2, 10),
         min_seconds=body.min_seconds,
@@ -58,24 +79,42 @@ def configure(body: Thresholds, actor: Admin, db: DB, request: Request):
     analyzer = request.app.state.analyzer
     for m in db.scalars(
         select(Meter).where(
-            Meter.id.in_(select(Reading.meter_id).where(Reading.status == "confirmed"))
+            Meter.kind == body.kind if body.kind else True,
+            Meter.id.in_(select(Reading.meter_id).where(Reading.status == "confirmed")),
         )
     ):
         analyze_history(db, m, analyzer)
-    audit(db, actor, "policy.create", s.id, **describe(s))
+    audit(
+        db,
+        actor,
+        "policy.create",
+        s.id,
+        before=describe(prior),
+        after=describe(s),
+        **describe(s),
+    )
     return dict(**describe(s), status="complete" if analyzer else "pending")
 
 
 @router.get("/admin/reports")
 def reports(
+    request: Request,
+    page: Paging,
+    filters: analytics.Scope,
     actor: Admin,
     db: DB,
+    view: Literal["classic", "summary"] = "classic",
+    group: Literal["meter", "user"] = "meter",
     start: Instant | None = Query(None, alias="from"),
     to: Instant | None = None,
     owner_id: ID | None = None,
     kind: Kind | None = None,
     format: Literal["json", "csv"] = "json",
 ):
+    if view == "summary":
+        return analytics.report(
+            db, filters, page, group, format, request.app.state.analyzer is not None
+        )
     query = period(
         select(
             Reading.id, Reading.meter_id, Reading.value_units, Reading.taken_at
@@ -104,21 +143,20 @@ def reports(
         stmt = stmt.where(Meter.owner_id == owner_id)
     if kind:
         stmt = stmt.where(Meter.kind == kind)
+    events_by_meter = {}
+    for mid, event, n_events in db.execute(
+        select(readings.c.meter_id, Anomaly.kind, func.count())
+        .join(Anomaly, Anomaly.reading_id == readings.c.id)
+        .join(Meter, Meter.id == readings.c.meter_id)
+        .where(Anomaly.policy_id == Meter.analyzed_policy_id)
+        .group_by(readings.c.meter_id, Anomaly.kind)
+    ):
+        events_by_meter.setdefault(mid, {})[event] = n_events
     rows = []
     for m, n, first, last in db.execute(stmt):
         if not m.analyzed_policy_id:
             return Response(status_code=202, headers={"Retry-After": "30"})
-        events = dict(
-            db.execute(
-                select(Anomaly.kind, func.count())
-                .join(readings, readings.c.id == Anomaly.reading_id)
-                .where(
-                    readings.c.meter_id == m.id,
-                    Anomaly.policy_id == m.analyzed_policy_id,
-                )
-                .group_by(Anomaly.kind)
-            ).all()
-        )
+        events = events_by_meter.get(m.id, {})
         rows.append(
             dict(
                 meter_id=str(m.id),

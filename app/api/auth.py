@@ -10,8 +10,16 @@ from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import Field, StrictBool
 from sqlalchemy import delete, func, select
 
-from app.api.common import DB, ID, Input, Paging, fail, iso, order
-from app.storage.models import AuditLog, Bootstrap, LoginSession, User, now
+from app.api.common import DB, ID, Input, Instant, Paging, fail, iso, order, timestamp
+from app.storage.models import (
+    AuditLog,
+    Bootstrap,
+    LoginSession,
+    Meter,
+    Reading,
+    User,
+    now,
+)
 
 router = APIRouter()
 hasher = PasswordHasher(time_cost=3, memory_cost=32768, parallelism=1)
@@ -58,6 +66,7 @@ class Registration(Credentials):
 
 
 class Access(Input):
+    revision: ID | None = None
     role: Role | None = None
     blocked: StrictBool | None = None
 
@@ -138,6 +147,7 @@ def login(body: Credentials, db: DB, response: Response, request: Request):
         fail(401, "invalid_credentials", "Неверный логин или пароль")
     if user.blocked:
         fail(403, "blocked", "Доступ заблокирован")
+    audit(db, user, "session.login", user.id)
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     db.execute(
         delete(LoginSession).where(
@@ -197,7 +207,31 @@ def users(
         query = query.where(User.role == role)
     if blocked is not None:
         query = query.where(User.blocked == blocked)
-    return page.apply(db, order(query, getattr(User, sort), direction, User.id), public)
+    result = page.apply(
+        db,
+        order(query, getattr(User, sort), direction, User.id),
+        lambda u: dict(**public(u), revision=u.revision),
+    )
+    ids = [int(u["id"]) for u in result["items"]]
+    stats = {
+        str(uid): (meters, readings)
+        for uid, meters, readings in db.execute(
+            select(
+                Meter.owner_id,
+                func.count(func.distinct(Meter.id)),
+                func.count(Reading.id),
+            )
+            .outerjoin(
+                Reading,
+                (Reading.meter_id == Meter.id) & (Reading.status == "confirmed"),
+            )
+            .where(Meter.owner_id.in_(ids))
+            .group_by(Meter.owner_id)
+        )
+    }
+    for u in result["items"]:
+        u["meters"], u["confirmed"] = stats.get(u["id"], (0, 0))
+    return result
 
 
 @router.patch("/admin/users/{user_id}")
@@ -205,10 +239,13 @@ def update_user(user_id: ID, body: Access, db: DB, actor: Admin):
     user = db.get(User, user_id)
     if not user:
         fail(404, "not_found", "Пользователь не найден")
-    changes = body.model_dump(exclude_none=True)
+    if body.revision is not None and body.revision != user.revision:
+        fail(409, "conflict", "Права уже изменены. Обновите список")
+    changes = body.model_dump(exclude_none=True, exclude={"revision"})
     if not changes:
         fail(422, "empty", "Нет изменений")
     before = public(user)
+    user.revision += 1
     for k, v in changes.items():
         setattr(user, k, v)
     db.flush()
@@ -230,21 +267,74 @@ def logs(
     page: Paging,
     actor_id: ID | None = None,
     action: str | None = None,
+    start: Instant | None = Query(None, alias="from"),
+    to: Instant | None = None,
 ):
-    query = select(AuditLog).order_by(AuditLog.id.desc())
+    query = select(AuditLog, User.login).join(User).order_by(AuditLog.id.desc())
+    if start:
+        query = query.where(AuditLog.created_at >= timestamp(start))
+    if to:
+        query = query.where(AuditLog.created_at < timestamp(to))
+    if start and to and timestamp(start) >= timestamp(to):
+        fail(422, "range", "Проверьте границы периода")
     if actor_id:
         query = query.where(AuditLog.actor_id == actor_id)
     if action:
         query = query.where(AuditLog.action == action)
-    return page.apply(
-        db,
-        query,
-        lambda e: dict(
-            id=str(e.id),
-            actor_id=str(e.actor_id),
-            action=e.action,
-            target_id=str(e.target_id),
-            details=json.loads(e.details),
-            created_at=iso(e.created_at),
-        ),
+    rows = db.execute(query.offset(page.cursor).limit(page.limit + 1)).all()
+    return dict(
+        items=[
+            dict(
+                id=str(e.id),
+                actor_id=str(e.actor_id),
+                login=login,
+                action=e.action,
+                target_id=str(e.target_id),
+                details=safe_details(json.loads(e.details)),
+                created_at=iso(e.created_at),
+            )
+            for e, login in rows[: page.limit]
+        ],
+        next_cursor=str(page.cursor + page.limit) if len(rows) > page.limit else None,
     )
+
+
+def safe_details(value):
+    allowed = {
+        "before",
+        "after",
+        "id",
+        "role",
+        "blocked",
+        "login",
+        "kind",
+        "serial",
+        "location",
+        "name",
+        "owner_id",
+        "revision",
+        "status",
+        "scale",
+        "digits",
+        "integer_digits",
+        "unit",
+        "mechanism",
+        "installed_on",
+        "created_at",
+        "archived_at",
+        "growth_percent",
+        "min_seconds",
+        "max_seconds",
+        "value",
+        "meter",
+        "before_time",
+        "after_time",
+        "previous",
+        "box",
+        "corrected",
+    }
+    if isinstance(value, dict):
+        return {k: safe_details(v) for k, v in value.items() if k in allowed}
+    if isinstance(value, list):
+        return [safe_details(v) for v in value]
+    return value

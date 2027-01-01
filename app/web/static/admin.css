@@ -1,0 +1,153 @@
+#controls,
+.plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  align-items: end;
+  gap: 14px;
+}
+#controls select,
+#controls input {
+  width: 100%;
+}
+#controls label,
+#policy label {
+  color: var(--muted);
+}
+#controls input,
+#controls select,
+#policy input,
+#policy select {
+  color: var(--ink);
+}
+.plots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: stretch;
+}
+.plots .plot {
+  height: 225px;
+}
+#status {
+  color: var(--muted);
+}
+#status.ok {
+  color: var(--green);
+}
+#list table {
+  margin: 0 0 12px;
+}
+#list td {
+  max-width: 180px;
+  padding: 12px 7px;
+}
+#list td:last-child {
+  width: auto;
+}
+#list td button {
+  color: var(--accent);
+  min-width: 44px;
+}
+#list th {
+  padding: 10px 7px;
+}
+#list .pill {
+  white-space: normal;
+}
+#body {
+  margin-top: 16px;
+}
+#body .row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+#body b {
+  max-width: 100%;
+}
+#stats strong {
+  font-size: clamp(22px, 2vw, 30px);
+}
+#stats .card {
+  padding: 16px;
+}
+#stats .metric-title {
+  font-size: 13px;
+}
+#stats i {
+  width: 34px;
+  height: 34px;
+}
+body[data-page="admin"] aside {
+  gap: 26px;
+}
+body[data-page="admin"] nav a {
+  padding-block: 12px;
+}
+body[data-page="admin"] nav a:nth-child(6) {
+  margin: 0;
+}
+body[data-page="admin"] nav a:nth-child(6):before {
+  display: none;
+}
+body[data-page="admin"] nav a:last-child {
+  margin-top: 12px;
+  border-top: 1px solid #ffffff24;
+}
+@media (max-width: 940px), (min-width: 1051px) and (max-width: 1280px) {
+  #stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  #list table,
+  #list tbody,
+  #list td {
+    display: block;
+    max-width: none;
+  }
+  #list thead {
+    display: none;
+  }
+  #list tr {
+    display: block;
+    border-bottom: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  #list td {
+    display: flex;
+    align-items: center;
+    text-align: right;
+    justify-content: space-between;
+    border: 0;
+    padding: 5px 0;
+    gap: 14px;
+  }
+  #list td:before {
+    content: attr(data-label);
+    color: var(--muted);
+    text-align: left;
+    flex: none;
+  }
+  #list td:last-child {
+    width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  .plots {
+    grid-template-columns: 1fr;
+  }
+  #stats .card {
+    padding: 12px;
+  }
+  #controls {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  #controls label:has(input) {
+    grid-column: span 2;
+  }
+  #controls button {
+    grid-column: span 2;
+  }
+  #controls select {
+    font-size: 14px;
+    padding: 7px;
+  }
+}

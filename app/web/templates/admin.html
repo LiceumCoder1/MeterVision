@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="/static/admin.css">{% endblock %}
+{% block content %}
+{% set titles={'admin':'Обзор системы','users':'Пользователи','readings':'Показания','anomalies':'Аномалии','policy':'Настройки анализа','reports':'Сводные отчёты','audit':'Журнал действий'} %}
+<div class="heading" id="admin" data-section="{{section}}">
+ <div><small>Администрирование</small><h1>{{titles[section]}}</h1></div>
+ {% if section=='admin' %}<a class="button primary" href="/admin/reports">{{icon('files')}}Сформировать отчёт</a>
+ {% elif section=='policy' %}<a href="/admin/audit?action=policy.create">История изменений {{icon('arrow-right')}}</a>
+ {% elif section=='reports' %}<button id="csv" class="primary" disabled>{{icon('download')}}Скачать CSV</button>
+ {% else %}<a href="/">{{icon('house')}} Личный кабинет</a>{% endif %}
+</div>
+{% if section=='policy' %}
+<form class="card stack" id="policy">
+ <div class="row"><label>Ресурс<select id="resource"><option value="water">Вода</option><option value="electricity">Электроэнергия</option></select></label><span id="version" class="pill"></span></div>
+ <label>Допустимый рост, %<input name="growth_percent" inputmode="decimal" required maxlength="11">
+ <small>Порог роста расхода относительно предыдущего интервала. До двух знаков после запятой.</small></label>
+ <div class="fields">
+ {% for key,title,note in [('min_seconds','Минимальный','Нижняя граница включена'),('max_seconds','Максимальный','Верхняя граница включена')] %}
+ <label>{{title}} интервал, ч<input name="{{key}}" inputmode="decimal" required><small>{{note}}. Можно указать часы:минуты:секунды.</small></label>
+ {% endfor %}
+ </div>
+ <p class="warning">Сохранение создаст новую версию и запустит повторный анализ подтверждённых показаний выбранного ресурса при наличии модуля.</p>
+ <div class="row"><button id="reload" type="button">{{icon('refresh-cw')}}Обновить</button><button class="primary" id="save" disabled>Сохранить параметры</button></div>
+</form>
+{% else %}
+<form class="card" id="controls">
+{% if section not in ['admin','reports','audit'] %}<label>Поиск<input name="q" type="search" placeholder="{{'Логин' if section=='users' else 'Логин, прибор, номер'}}" maxlength="{{64 if section=='users' else 150}}"></label>{% endif %}
+{% if section=='users' %}
+<label>Роль<select name="role"><option value="">Все роли</option><option value="user">Пользователь</option><option value="admin">Администратор</option></select></label>
+<label>Статус<select name="blocked"><option value="">Все статусы</option><option value="false">Активные</option><option value="true">Заблокированные</option></select></label>
+{% else %}
+{% if section in ['admin','reports'] %}<label>Период<select id="period">
+{% for n,t in [('7','7 дней'),('30','30 дней'),('90','90 дней'),('365','Год'),('','Свой период')] %}<option value="{{n}}" {% if n=='30' %}selected{% endif %}>{{t}}</option>{% endfor %}</select></label>{% endif %}
+<label>С даты, UTC<input type="date" name="from"></label><label>По дату, UTC<input type="date" name="to"></label>
+{% if section!='admin' %}<label>Пользователь<input name="{{'actor_id' if section=='audit' else 'owner_id'}}" list="accounts" placeholder="Логин или ID" autocomplete="off"></label><datalist id="accounts"></datalist>{% endif %}
+{% if section in ['reports','readings','anomalies'] %}
+<label>Прибор<input name="meter_id" list="devices" placeholder="Номер или ID" autocomplete="off"></label><datalist id="devices"></datalist>
+<label>Ресурс<select name="kind"><option value="">Все ресурсы</option><option value="water">Вода</option><option value="electricity">Электроэнергия</option></select></label>
+{% endif %}
+{% if section=='reports' %}
+<label>Механизм<select name="mechanism"><option value="">Все механизмы</option><option value="analog">Аналоговый</option><option value="roller">Барабанный</option><option value="dial">Стрелочный</option><option value="mixed">Смешанный</option></select></label>
+<label>Группировка<select name="group"><option value="meter">По приборам</option><option value="user">По пользователям</option></select></label>
+{% elif section=='readings' %}
+{% for key,title in [('has_event','Аномалии'),('corrected','Ручная правка')] %}<label>{{title}}<select name="{{key}}"><option value="">Все</option><option value="true">Да</option><option value="false">Нет</option></select></label>{% endfor %}
+{% elif section=='anomalies' %}
+<label>Вид события<select name="event"><option value="">Все события</option><option value="growth">Рост расхода</option><option value="interval">Интервал</option></select></label>
+{% elif section=='audit' %}
+<label>Действие<select name="action"><option value="">Все действия</option></select></label>
+{% endif %}
+{% endif %}
+{% if section in ['users','readings','anomalies'] %}
+<label>Сортировка<select name="sort">
+{% for key,title in {'users':[('id','ID'),('created_at','Регистрация')],'readings':[('taken_at','Измерение'),('serial','Номер'),('uploaded_at','Загрузка')],'anomalies':[('created_at','Обнаружение'),('kind','Тип')]}[section] %}
+<option value="{{key}}">{{title}}</option>{% endfor %}<option value="login">Логин</option></select></label>
+<label>Порядок<select name="direction"><option value="desc">По убыванию</option><option value="asc">По возрастанию</option></select></label>
+{% endif %}
+<button class="primary" id="apply">{{icon('settings-2')}}{{'Сформировать' if section=='reports' else 'Применить'}}</button>
+</form>
+{% endif %}
+<div id="status" role="status" hidden></div>
+<div class="metrics" id="stats" hidden></div>
+<div class="plots" hidden></div>
+<section class="card" id="list" hidden></section>
+<dialog><div class="row"><h2 id="caption"></h2><button id="close" aria-label="Закрыть">{{icon('x')}}</button></div><div id="body" class="stack"></div><div class="error" role="alert" hidden></div></dialog>
+{% endblock %}
+{% block scripts %}
+{% if section in ['admin','anomalies'] %}<script src="/static/vendor/chart.umd.js"></script>{% endif %}
+<script type="module" src="/static/admin.js"></script>
+{% endblock %}

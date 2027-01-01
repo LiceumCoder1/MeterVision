@@ -146,7 +146,7 @@ if (auth) {
     if (e.persisted) location.reload();
   });
 }
-export const activity = state.user
+export const activity = state.user && state.page!=="admin"
   ? api("/activity")
       .then((a) => {
         $("#unread").textContent = a.unread || "";

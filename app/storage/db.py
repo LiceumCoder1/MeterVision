@@ -18,6 +18,7 @@ def database(path=None):
     def sqlite_setup(conn, _):
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
+        conn.create_aggregate("exact_sum", 2, ExactSum)
         conn.create_function("fold", 1, lambda s: s.casefold() if s else "")
 
     return engine
@@ -30,3 +31,20 @@ def transaction(request: Request):
             "BEGIN" if request.method in ("GET", "HEAD") else "BEGIN IMMEDIATE"
         )
         yield db
+
+
+class ExactSum:
+    """Сумма шкал в единицах 10^-14 без переполнения SQLite INTEGER."""
+
+    def __init__(self):
+        self.total = 0
+        self.scale = 0
+
+    def step(self, value, scale):
+        if value is not None:
+            self.total += value * 10 ** (14 - scale)
+            self.scale = max(scale, self.scale)
+
+    def finalize(self):
+        digits = str(self.total).zfill(15)
+        return digits[:-14] + (("." + digits[-14:][: self.scale]) if self.scale else "")

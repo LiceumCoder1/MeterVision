@@ -4,7 +4,7 @@ import re
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from app.api.common import fail
 from app.contracts.anomalies import Event, Point, Policy
@@ -60,9 +60,12 @@ def confirmed(m):
     )
 
 
-def settings(db):
+def settings(db, kind=None):
     return db.scalar(
-        select(AnomalySettings).order_by(AnomalySettings.id.desc()).limit(1)
+        select(AnomalySettings)
+        .where((AnomalySettings.kind == kind) | AnomalySettings.kind.is_(None))
+        .order_by(AnomalySettings.id.desc())
+        .limit(1)
     )
 
 
@@ -70,7 +73,7 @@ def analyze_history(db, m, analyzer):
     if analyzer is None:
         m.analyzed_policy_id = None
         return
-    s = settings(db)
+    s = settings(db, m.kind)
     history = tuple(
         Point(
             r.id,
@@ -102,20 +105,24 @@ def analyze_history(db, m, analyzer):
     except Exception:
         fail(503, "analysis_failed", "Анализ не завершён, запись отменена")
     stmt = Anomaly.reading_id.in_(confirmed(m).with_only_columns(Reading.id))
-    old = {(a.reading_id, a.kind) for a in db.scalars(select(Anomaly).where(stmt))}
-    db.execute(delete(Anomaly).where(stmt))
+    # При пересчёте сохраняем ID и дату первого обнаружения действующих событий.
+    old = {(a.reading_id, a.kind): a for a in db.scalars(select(Anomaly).where(stmt))}
     for e in events:
+        current = old.pop((e.reading_id, e.kind), None)
+        if current:
+            current.policy_id = s.id
+            current.message = e.message
+            continue
         db.add(
             Anomaly(
                 reading_id=e.reading_id, policy_id=s.id, kind=e.kind, message=e.message
             )
         )
-        if (e.reading_id, e.kind) not in old:
-            db.add(
-                Notification(
-                    user_id=m.owner_id, reading_id=e.reading_id, message=e.message
-                )
-            )
+        db.add(
+            Notification(user_id=m.owner_id, reading_id=e.reading_id, message=e.message)
+        )
+    for obsolete in old.values():
+        db.delete(obsolete)
     m.analyzed_policy_id = s.id
 
 

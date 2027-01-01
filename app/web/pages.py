@@ -19,7 +19,7 @@ ROOT = Path(__file__).parent
 def activity(db: DB, actor: Actor):
     logs = db.scalars(
         select(AuditLog)
-        .where(AuditLog.actor_id == actor.id)
+        .where(AuditLog.actor_id == actor.id, AuditLog.action!="session.login")
         .order_by(AuditLog.id.desc())
         .limit(5)
     )
@@ -55,6 +55,7 @@ def mount(app, directory, api):
     def render(request, page, actor=None, meter="", template="page.html", status=200):
         html = templates.get_template(template).render(
             page=page,
+            section=request.url.path.split("/")[-1] if page=="admin" else "",
             viewer=public(actor) if actor else None,
             csrf_token=request.cookies.get("mv_csrf", "") if actor else "",
             meter_id=str(meter),
@@ -76,9 +77,15 @@ def mount(app, directory, api):
     def page(request: Request, actor: Actor):
         return render(request, request.url.path[1:] or "home", actor)
 
+    @router.get("/admin/users")
+    @router.get("/admin/readings")
+    @router.get("/admin/anomalies")
+    @router.get("/admin/policy")
+    @router.get("/admin/reports")
+    @router.get("/admin/audit")
     @router.get("/admin")
     def admin_page(request: Request, actor: Admin):
-        return render(request, "admin", actor)
+        return render(request, "admin", actor, template="admin.html")
 
     @router.get("/meters/{meter_id}/history")
     def history(request: Request, actor: Actor, meter_id: ID, db: DB):

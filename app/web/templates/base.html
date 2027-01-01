@@ -14,11 +14,16 @@
 <aside>
 {{logo()}}
 <nav aria-label="Основное меню">
+{% if page=='admin' %}
+{% for key,path,symbol,title in [('admin','/admin','chart-no-axes-combined','Обзор системы'),('users','/admin/users','user-round','Пользователи'),('meters','/meters','gauge','Приборы учёта'),('readings','/admin/readings','history','Показания'),('anomalies','/admin/anomalies','triangle-alert','Аномалии'),('policy','/admin/policy','settings-2','Настройки анализа'),('reports','/admin/reports','files','Отчёты'),('audit','/admin/audit','activity','Журнал действий'),('home','/','house','Личный кабинет')] %}
+<a href="{{path}}" {% if section==key %}aria-current="page"{% endif %}>{{icon(symbol)}}{{title}}</a>
+{% endfor %}
+{% else %}
 {% for key,path,symbol,title in [('home','/','house','Главная'),('meters','/meters','gauge','Приборы учёта'),('capture','/capture','camera','Снять показания'),('history','/history','history','История показаний'),('notifications','/notifications','bell','Уведомления'),('profile','/profile','user-round','Профиль'),('admin','/admin','shield-check','Администрирование')] %}
 {% if key!='admin' or viewer.role=='admin' %}
 <a href="{{path}}" {% if key==page %}aria-current="page"{% endif %}>{{icon(symbol)}}{{title}}{% if key=='notifications' %}<b id="unread"></b>{% endif %}</a>
 {% endif %}{% endfor %}
-</nav>
+{% endif %}</nav>
 <div class="account"><span class="avatar">{{viewer.login[0]|upper}}</span><div>{{viewer.login}}<small>{{'Администратор' if viewer.role=='admin' else 'Пользователь'}}</small></div><button id="exit" aria-label="Выйти" title="Выйти">{{icon('log-out')}}</button></div>
 </aside>
 {% endif %}

@@ -287,7 +287,7 @@ def add(
         db.flush()
     revision(m, body.revision)
     confirm(db, m, r, actor, stamp, value, request.app.state.analyzer)
-    audit(db, actor, "reading.confirm", r.id, meter=m.id, value=body.value)
+    audit(db, actor, "reading.confirm", r.id, meter=m.id, value=body.value, corrected=r.corrected)
     return single(db, m, r)
 
 

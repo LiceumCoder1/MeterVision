@@ -5,7 +5,6 @@
 {% if page in ['home','history'] %}<a class="button primary" href="/capture">{{icon('camera')}}Снять показания</a>{% endif %}</div>
 {% if page=='profile' %}
 <section class="card stack"><h2>{{viewer.login}}</h2><p>{{'Администратор' if viewer.role=='admin' else 'Пользователь'}} · Дата регистрации {{viewer.created_at[:10]}}</p><button id="logout">{{icon('log-out')}}Выйти из аккаунта</button></section>
-{% elif page=='admin' %}<div class="card empty">Панель администратора пока недоступна.</div>
 {% elif page=='meters' %}<div class="card empty">Справочник ещё не установлен. Для подключения требуется модуль OpenCode.</div>
 {% elif page=='capture' %}{% include 'capture.html' %}
 {% elif page=='notifications' %}<section class="card" id="feed"></section>
