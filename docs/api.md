@@ -93,3 +93,21 @@ with requests.Session() as client:
 * GET /api/v1/notifications дополнен meter_id, kind=anomaly и severity=warning. Это единая категория существующих уведомлений о событиях анализа. PATCH /api/v1/notifications/{id} без тела отмечает прочтение и отвечает 204.
 * GET /login и /register публичны. Для /, /capture, /history, /meters/{id}/history, /meters, /notifications и /profile нужна сессия. Для /admin нужна роль admin. При отсутствии сессии страницы перенаправляют на вход. API сохраняет JSON и HTTP 401. /meters без G3 возвращает HTML с объяснением и HTTP 503.
 * Для поиска предыдущего замера используется GET /api/v1/meters/{id}/readings с direction=desc, limit=1 и исключительной границей to. По умолчанию сервер сортирует по возрастанию.
+
+## Администрирование с ревизии 0003
+
+Все пути этого раздела относительно /api/v1/admin. Требуются действующая сессия администратора и для изменений X-CSRF-Token. GET /users, /readings, /anomalies, /audit и /reports?view=summary принимают limit и cursor. В интерфейсе 15 строк на страницу. Для выборок с периодом from включительно, to исключительно, формат ISO с часовым поясом. Проверка версии для старых клиентов остаётся необязательной. Новая панель всегда передаёт revision.
+
+|Метод и путь|Параметры и результат|
+|---|---|
+|GET /users|q, role, blocked, sort=id/login/created_at, direction=asc/desc. У записи добавлены revision, meters с архивом и confirmed|
+|PATCH /users/{id}|role и/или blocked, revision пользователя. При конфликте 409. Успех отзывает сессии изменённого аккаунта|
+|GET /overview|Период. totals, series по дням UTC, available. Для диапазонов свыше 400 суток группировка по месяцам|
+|GET /readings|Подтверждённые записи. Период, q, owner_id, meter_id, kind, mechanism, corrected, has_event, sort=taken_at/login/serial/uploaded_at и direction. В ответе метаданные прибора и владельца, строка OCR, кандидат, итог, расход, правка, pending и сообщения growth и interval. has_event=false исключает ожидающие анализа записи|
+|GET /anomalies|Период обнаружения, q, owner_id, meter_id, kind, mechanism, event=growth/interval, sort=created_at/login/kind, direction. Возвращает действующие события с версией и параметрами, series, growth, interval, meters. pending считается по дате измерения независимо от вида события. При отсутствии порта available=false без статистики событий|
+|GET /policy|Необязательный kind=water/electricity выбирает действующую политику ресурса. Без kind возвращается последняя общая. Дополнительно status и pending|
+|PUT /policy|growth_percent строкой с точностью до сотых, min_seconds и max_seconds целыми от 0 до 2147483647, kind и revision из id прочитанной политики. Изменение без kind устанавливает общую политику. При устаревшей версии 409, при ошибке порта 503 с откатом, успех 202 и status=complete либо pending|
+|GET /reports?view=summary|Период, owner_id, meter_id, kind, mechanism, group=meter/user, format=json/csv. JSON содержит totals, available, items и next_cursor. CSV содержит итоги и оба уровня группировки без пагинации и без строк истории|
+|GET /audit|Период, actor_id, action. По убыванию id, включая login исполнителя и безопасные поля details|
+
+В классическом режиме /reports без view сохраняется прежний ответ 202 при незавершённом анализе. Режим summary возвращает 200 и частичные итоги. growth, interval, anomalies равны null в группе с неполным анализом или без подключённого порта. Пустая ячейка CSV означает отсутствие результата. Учётные записи и очередь на обзоре отражают состояние всей системы сейчас. См. [определения метрик](admin.md).
