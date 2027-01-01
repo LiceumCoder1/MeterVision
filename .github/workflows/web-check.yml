@@ -26,6 +26,13 @@ jobs:
           python -m ml.real
           python -m ml.benchmark runtime/evaluation/wheels.json --source real
           python -m ml.benchmark runtime/evaluation/wheels.json --source real --roi
+      - run: |
+          root=https://raw.githubusercontent.com/oleost/VisionState/d8a2de3b6df2217437a0797a53f680987746839a/visionstate/backend/tests/assets
+          mkdir -p runtime/dials/meter_readings
+          for name in meter_dials.jpg meter_readings/grandalos-{0001,0013,0016,0018,0020}-dial1.jpg; do
+            curl -fsSL --retry 3 "$root/$name" -o "runtime/dials/$name"
+          done
+          python -m ml.dial_benchmark --root runtime/dials --mixed
       - run: MV_REAL_OCR=1 python -m pytest -q tests/e2e
       - uses: actions/upload-artifact@v4
         if: always()

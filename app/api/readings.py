@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func, select
 from pydantic import Field
+from app.vision.scales import Layout
 from app.vision.pipeline import decode, Rejected
 from starlette.background import BackgroundTask
 
@@ -447,3 +448,32 @@ def retry(photo_id: ID, body: Region, db: DB, actor: Actor):
     db.flush()
     audit(db,actor,"photo.retry",copy.id,previous=str(photo.id),box=box)
     return photo_data(copy,draft,meter)
+
+
+class CalibrationRequest(Input):
+    revision: ID
+    photo_id: ID
+    layout: Layout
+
+
+@router.get("/meters/{meter_id}/calibration")
+def calibration(meter_id:ID,actor:Actor,db:DB):
+    m=get_meter(db,actor,meter_id,owner=True)
+    return dict(revision=m.revision,layout=json.loads(m.calibration) if m.calibration else None)
+
+
+@router.put("/meters/{meter_id}/calibration")
+def calibrate(meter_id:ID,body:CalibrationRequest,actor:Actor,db:DB):
+    m=get_meter(db,actor,meter_id,owner=True,active=True)
+    revision(m,body.revision)
+    photo,_,source=get_photo(db,actor,body.photo_id)
+    if source.id!=m.id:fail(422,"photo","Фото другого прибора")
+    layout=body.layout
+    try:
+        layout.check(m.digits,m.scale,m.mechanism)
+        if decode(photo.content)[1][2:]!=(layout.width,layout.height):raise ValueError("Неверные размеры снимка")
+    except ValueError as exc:fail(422,"calibration",str(exc))
+    m.calibration=layout.model_dump_json()
+    m.revision+=1
+    audit(db,actor,"meter.calibration",m.id,faces=len(layout.faces))
+    return dict(revision=m.revision)

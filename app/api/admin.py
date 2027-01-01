@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.api import analytics
 from app.api.auth import Actor, Admin, audit
@@ -197,22 +197,56 @@ def reports(
 
 
 @router.get("/notifications")
-def notifications(actor: Actor, db: DB, page: Paging):
-    return page.apply(
-        db,
-        select(Notification)
+def notifications(
+    actor: Actor,
+    db: DB,
+    page: Paging,
+    request: Request,
+    read: bool | None = None,
+    active: bool | None = None,
+):
+    q = (
+        select(Notification, Reading.meter_id)
+        .join(Reading)
         .where(Notification.user_id == actor.id)
-        .order_by(Notification.id.desc()),
-        lambda n: dict(
-            id=str(n.id),
-            reading_id=str(n.reading_id),
-            meter_id=str(db.get(Reading, n.reading_id).meter_id),
-            kind="anomaly",
-            severity="warning",
-            message=n.message,
-            read_at=iso(n.read_at),
-            created_at=iso(n.created_at),
-        ),
+    )
+    if read is not None:
+        q = q.where(
+            Notification.read_at.is_not(None)
+            if read
+            else Notification.read_at.is_(None)
+        )
+    if active is not None:
+        q = q.where(Notification.active == active)
+    rows = db.execute(
+        q.order_by(Notification.id.desc()).offset(page.cursor).limit(page.limit + 1)
+    ).all()
+    return dict(
+        available=request.app.state.analyzer is not None,
+        items=[
+            dict(
+                id=str(n.id),
+                reading_id=str(n.reading_id),
+                meter_id=str(mid),
+                kind=n.kind or "anomaly",
+                severity="warning",
+                active=n.active,
+                message=n.message,
+                read_at=iso(n.read_at),
+                created_at=iso(n.created_at),
+            )
+            for n, mid in rows[: page.limit]
+        ],
+        next_cursor=str(page.cursor + page.limit) if len(rows) > page.limit else None,
+    )
+
+
+@router.patch("/notifications/read-all", status_code=204)
+def read_all(actor: Actor, db: DB):
+    db.execute(
+        update(Notification)
+        .where(Notification.user_id == actor.id, Notification.read_at.is_(None))
+        .values(read_at=now())
     )
 
 

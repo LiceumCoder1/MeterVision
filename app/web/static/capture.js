@@ -1,3 +1,4 @@
+import { calibration } from "./calibrate.js";
 import {
   $,
   all,
@@ -106,6 +107,7 @@ function add(list) {
           : "";
     files.push({
       file,
+      invalid: !!error,
       error,
       src: error ? "" : URL.createObjectURL(file),
       stamp: stamp.value,
@@ -113,17 +115,60 @@ function add(list) {
   }
   preview();
 }
+const grouped = () => $("#batch").value === "group";
+$("#batch").onchange = preview;
+$("#meter").onchange = () => {
+  for (const f of files) f.meter = null;
+  preview();
+};
+function progress() {
+  const cards = [...document.querySelectorAll("#results article")];
+  const total = cards.reduce((n, c) => n + c.size, 0) + files.length;
+  const success = cards.reduce((n, c) => n + (c.success || 0), 0);
+  const errors =
+    cards.reduce((n, c) => n + (c.errors || 0), 0) +
+    files.filter((f) => f.error).length;
+  $("#progress").textContent = total
+    ? "Обработано " +
+      (success + errors) +
+      " из " +
+      total +
+      " · Распознано " +
+      success +
+      " · Ошибок " +
+      errors +
+      " · Ожидают " +
+      (total - success - errors)
+    : "";
+  $("#accept").hidden = !document.querySelector(".review:checked");
+}
+$("#accept").onclick = (e) =>
+  busy(e.currentTarget, async () => {
+    for (const card of [...jobs.values()]) {
+      if (
+        card.querySelector(".review:checked") &&
+        !card.inert &&
+        card.querySelector("form").reportValidity()
+      )
+        await card.approve();
+    }
+  });
 function preview() {
   $("#previews").innerHTML = files
     .map(
       (f) => `<div class="preview">
  ${f.src ? `<img src="${f.src}" alt="Предпросмотр">` : ""}
  <label>${esc(f.file.name)}<span class="error">${esc(f.error)}</span>
- <input aria-label="Дата снимка" type="datetime-local" required step="1" value="${esc(f.stamp)}"></label>
+ <select aria-label="Прибор для фото" ${grouped() ? "hidden" : ""}></select>
+ <input ${grouped() ? "disabled hidden" : ""} aria-label="Дата снимка" type="datetime-local" required step="1" value="${esc(f.stamp)}"></label>
  <button type="button" aria-label="Убрать фото">${icon("trash-2")}</button></div>`,
     )
     .join("");
   document.querySelectorAll(".preview").forEach((el, i) => {
+    const select = el.querySelector("select");
+    for (const m of meters) select.add(new Option(label(m), m.id));
+    select.value = files[i].meter || $("#meter").value;
+    select.onchange = () => (files[i].meter = select.value);
     el.querySelector("input").onchange = (e) => {
       files[i].stamp = e.target.value;
     };
@@ -133,7 +178,8 @@ function preview() {
       preview();
     };
   });
-  $("#send").disabled = !files.length || files.some((f) => f.error);
+  $("#send").disabled = !files.some((f) => !f.invalid);
+  progress();
 }
 function remember() {
   const q = new URLSearchParams();
@@ -142,36 +188,58 @@ function remember() {
 }
 $("#upload").onsubmit = async (e) => {
   e.preventDefault();
-  const form = e.target,
-    m = meters.find((m) => m.id === $("#meter").value);
-  const data = new FormData();
+  const form = e.target;
+  const groups = new Map();
   for (const f of files) {
-    data.append("files", f.file);
-    data.append("taken_at", iso(f.stamp));
+    if (f.invalid) continue;
+    const key = (!grouped() && f.meter) || $("#meter").value;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(f);
   }
   form.inert = true;
   await busy($("#send"), async () => {
-    const { items } = await api("/meters/" + m.id + "/photos", "POST", data);
-    files = files.filter((f, i) => {
-      const item = items[i];
-      if (item.error) {
-        f.error = item.error.message;
-        return true;
+    for (const [mid, batch] of groups) {
+      const data = new FormData();
+      data.append("group", grouped());
+      if (grouped()) data.append("taken_at", iso(stamp.value));
+      for (const f of batch) {
+        data.append("files", f.file);
+        if (!grouped()) data.append("taken_at", iso(f.stamp));
       }
-      URL.revokeObjectURL(f.src);
-      const card = document.createElement("article");
-      card.className = "card stack";
-      $("#results").prepend(card);
-      track(card, item.photo_id);
-      return false;
-    });
-    remember();
+      try {
+        const { items } = await api("/meters/" + mid + "/photos", "POST", data);
+        const seen = new Set();
+        items.forEach((item, i) => {
+          const f = batch[i];
+          if (item.error) {
+            f.error = item.error.message;
+            return;
+          }
+          files.splice(files.indexOf(f), 1);
+          URL.revokeObjectURL(f.src);
+          if (seen.has(item.reading_id)) return;
+          seen.add(item.reading_id);
+          const card = document.createElement("article");
+          card.className = "card stack";
+          $("#results").prepend(card);
+          card.size = items.filter(
+            (v) => v.reading_id === item.reading_id,
+          ).length;
+          track(card, item.photo_id);
+        });
+        remember();
+      } catch (err) {
+        for (const f of batch) f.error = err.message;
+      }
+    }
     if (!files.length) $("#results").scrollIntoView();
   });
   form.inert = false;
   preview();
 };
 async function track(card, id, measurement) {
+  card.size = card.size || 1;
+  card.errors = card.success = 0;
   card.updateRevision = null;
   jobs.set(id, card);
   const path = "/photos/" + id;
@@ -186,6 +254,13 @@ async function track(card, id, measurement) {
       if (data.status !== "queued") break;
     }
     if (leaving) return;
+    const frames = data.ocr?.frames || [];
+    card.size = frames.length || 1;
+    card.success = frames.length
+      ? frames.filter((f) => f.status === "ready").length
+      : Number(data.status === "ready");
+    card.errors = card.size - card.success;
+    progress();
     if (data.status === "confirmed") {
       card.innerHTML = '<span class="ok">Показание подтверждено</span>';
       jobs.delete(id);
@@ -195,10 +270,12 @@ async function track(card, id, measurement) {
     const m = await api("/meters/" + data.meter_id);
     let previous;
     const taken = measurement || data.taken_at;
+    let selected = data.ocr?.photo_id || id;
+    const dial = ["dial", "mixed"].includes(m.mechanism);
     const read = data.status === "ready";
     card.innerHTML = `<div class="row"><h2>${esc(label(m))}</h2><span class="pill ${read ? "ok" : "danger"}">${read ? "Распознавание завершено" : "Ошибка распознавания"}</span></div>
    <div class="fields"><div>
-    <div class="frame"><img draggable="false" alt="Исходная фотография" src="/api/v1${path}/content">
+    <div class="frame"><img draggable="false" alt="Исходная фотография" src="/api/v1/photos/${selected}/content">
     <div class="rect" hidden>${["nw", "ne", "sw", "se"].map((c) => `<b data-corner="${c}"></b>`).join("")}</div></div>
     <p class="muted">Обведите цифры на фото. Перетащите рамку или её углы для уточнения.</p>
     <div class="row"><button class="clear">Сбросить рамку</button><button class="retry">${icon("scan-line")}Повторить OCR</button></div>
@@ -210,6 +287,7 @@ async function track(card, id, measurement) {
     <div class="previous"></div>
     <label>Итоговое значение, ${m.unit}<input name="value" required inputmode="decimal" value="${esc(data.candidate ?? "")}" placeholder="Введите вручную"></label>
     <div class="delta"></div>
+    <label class="checked"><input type="checkbox" class="review">Проверено для пакетного подтверждения</label>
     <button class="primary confirm">${icon("check")}Подтвердить показание</button>
    </form></div><div role="alert" class="error" hidden></div>`;
     const error = el(".error"),
@@ -267,10 +345,40 @@ async function track(card, id, measurement) {
     }
     measured.onchange = updatePrevious;
     updatePrevious();
+    el(".review").onchange = progress;
+    el("form").oninput = (e) => {
+      if (!e.target.matches(".review")) el(".review").checked = false;
+      progress();
+    };
     field.oninput = delta;
     delta();
     await el("img").decode();
     let getBox = region(el(".frame"), data.ocr?.box);
+    function bump(rev) {
+      for (const sibling of jobs.values())
+        if (sibling !== card) sibling.updateRevision?.(m.id, m.revision, rev);
+      m.revision = rev;
+    }
+    function setup() {
+      el("details")?.remove();
+      if (dial) calibration(card, m, selected, () => getBox(), bump);
+    }
+    setup();
+    if (frames.length > 1) {
+      for (const f of frames) {
+        const b = document.createElement("button");
+        b.innerHTML = `<img class="shot" loading="lazy" src="/api/v1/photos/${f.photo_id}/content" alt="">Фото ${f.photo_id} · ${f.status === "ready" ? esc(f.value) + " · " + Math.round(+f.confidence * 100) + "% · " + esc(f.warnings.join(". ")) : esc(f.message)}`;
+        b.onclick = async () => {
+          selected = f.photo_id;
+          el(".frame img").src = "/api/v1/photos/" + selected + "/content";
+          await el(".frame img").decode();
+          el(".rect").hidden = true;
+          getBox = region(el(".frame"), f.box);
+          setup();
+        };
+        el(".frame").parentElement.append(b);
+      }
+    }
     el(".clear").onclick = () => {
       el(".rect").hidden = true;
       getBox = region(el(".frame"));
@@ -280,7 +388,20 @@ async function track(card, id, measurement) {
       await busy(
         e.currentTarget,
         async () => {
-          const result = await api(path + "/retry", "POST", getBox());
+          const img = el(".frame img");
+          const result = await api(
+            "/photos/" + selected + "/retry",
+            "POST",
+            dial
+              ? {
+                  x: 0,
+                  y: 0,
+                  width: img.naturalWidth,
+                  height: img.naturalHeight,
+                }
+              : getBox(),
+          );
+          card.size = 1;
           jobs.delete(id);
           track(
             card,
@@ -295,9 +416,12 @@ async function track(card, id, measurement) {
     };
     el("form").onsubmit = async (e) => {
       e.preventDefault();
+      await card.approve();
+    };
+    card.approve = async () => {
       card.inert = true;
       await busy(
-        e.submitter,
+        el(".confirm"),
         async () => {
           const saved = await api("/meters/" + m.id + "/readings", "POST", {
             photo_id: id,
@@ -315,6 +439,7 @@ async function track(card, id, measurement) {
         error,
       );
       card.inert = false;
+      progress();
     };
     card.updateRevision = (mid, old, revision) => {
       if (mid !== m.id || old !== m.revision) return;

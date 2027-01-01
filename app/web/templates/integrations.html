@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block head %}<link rel="stylesheet" href="/static/admin.css">{% endblock %}
+{% block content %}
+<div class="heading"><div><small>Администрирование</small><h1>Интеграции</h1></div><button id="refresh">{{icon('refresh-cw')}} Обновить</button></div>
+<section class="card stack"><div class="row"><h2>MeterBilling</h2><span class="pill" id="health">Проверка</span></div>
+<div class="metrics" id="counts"></div><div id="last"></div><div class="error" id="failure"></div></section>
+<section class="card stack" id="list"><h2>Журнал передачи</h2><table><thead><tr>{% for s in ['№','Прибор','Показание','Создано','Состояние','Попытки','Ошибка','Действие'] %}<th>{{s}}</th>{% endfor %}</tr></thead><tbody></tbody></table>
+<div class="row"><button id="prev">Назад</button><button id="next">Далее</button></div></section>
+<dialog id="receipt"><form method="dialog" class="row"><h2>Событие</h2><button>Закрыть</button></form><div class="stack" id="body"></div></dialog>
+{% endblock %}
+{% block scripts %}<script type="module" src="/static/integrations.js"></script>{% endblock %}

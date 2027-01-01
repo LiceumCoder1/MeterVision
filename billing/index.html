@@ -1,0 +1,12 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MeterBilling</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fc;color:#172944;font:15px/1.5 system-ui}header{background:#102341;color:white;font-size:23px;font-weight:bold;padding:22px 6%}header a{float:right;color:#cde2ff;font-size:15px;padding:7px}main{margin:32px auto;width:88%}section,article{background:white;border-radius:16px;padding:20px;box-shadow:0 3px 12px #2033500b;overflow:auto}article{flex:1}strong{display:block;font-size:32px}div{display:flex;gap:14px;flex-wrap:wrap}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:14px 10px;border-bottom:1px solid #e4eaf3;white-space:nowrap}th{color:#63758d;font-size:13px;background:#f6f8fc}h2{font-size:20px;margin-top:30px}small{color:#60738b;display:block}b{color:#1167d3}p{color:#805611;background:#fff2cf;padding:14px;border-radius:12px}
+</style></head>
+<body><header><a href="/">Обновить</a>MeterBilling</header>
+{% macro unit(m) %}{{'м³' if m.resource=='water' else 'кВт·ч'}}{% endmacro %}
+<main><h1>Учёт поступлений</h1><p>Демонстрационные тарифы. Расчёт за последний интервал не создаёт обязательств по оплате.</p>
+<div><article>Получено событий<strong>{{events}}</strong></article><article>Показания без повторов<strong>{{measurements}}</strong></article><article>Приборы<strong>{{meters|length}}</strong></article></div>
+<h2>Расход по приборам</h2><section><table><tr><th>Источник / прибор</th><th>Ресурс</th><th>Предыдущее</th><th>Текущее</th><th>Расход</th><th>Тариф, ₽/ед.</th><th>Начислено, ₽</th></tr>
+{% for m in meters %}<tr><td>{{m.source}} · № {{m.serial}}<small>{{m.taken_at[:19]|replace('T',' ')}} UTC</small></td><td>{{'Вода' if m.resource=='water' else 'Электроэнергия'}}</td><td>{{m.previous or '—'}}</td><td>{{m.value}} {{unit(m)}}</td><td><b>{{m.consumption or '—'}}</b></td><td>{{m.rate}}</td><td>{{m.charge or '—'}}</td></tr>{% endfor %}</table> <small>Прочерк означает, что для расчёта нет корректной пары показаний.</small></section>
+<h2>Последние события</h2><section><table><tr><th>Получено, UTC</th><th>Источник</th><th>Прибор</th><th>Замер / версия</th><th>Значение</th><th>Событие</th></tr>
+{% for e in recent %}<tr><td>{{e.received_at[:19]|replace('T',' ')}}</td><td>{{e.source}}</td><td>{{e.serial}}</td><td>{{e.reading_id}} / {{e.revision}}</td><td>{{e.value}} {{unit(e)}}</td><td>{{e.event_id}}</td></tr>{% endfor %}</table></section></main></body></html>

@@ -14,6 +14,8 @@ const actions = {
   "reading.edit": "Изменение показания",
   "policy.create": "Настройка анализа",
   "photo.retry": "Повторное распознавание",
+  "meter.calibration": "Калибровка прибора",
+  "billing.retry": "Повтор передачи в биллинг",
 };
 const role = (r) => (r === "admin" ? "Администратор" : "Пользователь");
 const resource = (k) =>

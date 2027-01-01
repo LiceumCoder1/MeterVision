@@ -60,6 +60,7 @@ class Meter(Base):
     integer_digits: Mapped[int]
     scale: Mapped[int]
     unit: Mapped[str]
+    calibration: Mapped[str | None]
     mechanism: Mapped[str]
     installed_on: Mapped[date | None]
     status: Mapped[str] = col(default="active")
@@ -167,6 +168,9 @@ class Notification(Base):
     user_id: Mapped[int] = col(FK("users.id"), index=True)
     reading_id: Mapped[int] = col(FK("readings.id"))
     message: Mapped[str]
+    kind: Mapped[str | None]
+    active: Mapped[bool] = col(server_default="1")
+    __table_args__ = (Index("uq_notice", "reading_id", "kind", unique=True),)
     read_at: Mapped[int | None]
 
 
@@ -184,8 +188,15 @@ class BillingEvent(Base):
     reading_id: Mapped[int] = col(FK("readings.id"), index=True)
     revision: Mapped[int]
     value_units: Mapped[int]
+    payload: Mapped[str | None]
+    last_error: Mapped[str | None]
+    response: Mapped[str | None]
+    delivered_at: Mapped[int | None]
+    next_at: Mapped[int] = col(server_default="0")
+    attempts: Mapped[int] = col(server_default="0")
     status: Mapped[str] = col(default="pending")
     __table_args__ = (
         Unique("reading_id", "revision"),
-        Check("status IN ('pending','sent','failed')"),
+        Index("ix_due", "status", "next_at"),
+        Check("status IN ('pending','sending','retry','sent','failed')"),
     )

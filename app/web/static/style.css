@@ -873,3 +873,10 @@ body:is([data-page="login"], [data-page="register"]) main {
     grid-column: 1/-1;
   }
 }
+#results details {margin-top:16px}
+#results summary {cursor:pointer;font-weight:600;padding:12px 0}
+#results details input, #results details select,.preview select {width:100%;max-width:100%}
+#results input[type=checkbox] {width:22px;min-height:22px;vertical-align:middle}
+#results .shot {width:72px;height:58px;object-fit:contain}
+#results .checked {display:flex;align-items:center;gap:8px}
+#receipt {overflow-wrap:anywhere}

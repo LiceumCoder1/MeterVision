@@ -377,26 +377,41 @@ function details(r) {
 }
 async function feed() {
   const list = home
-    ? (await api("/notifications?limit=3")).items
-    : await all("/notifications");
+    ? (await api("/notifications?active=true&limit=3")).items
+    : await all("/notifications?" + $("#notice-filter").value);
+  if (!home) {
+    $("#notice-filter").onchange = () => feed().catch((e) => show(e));
+    $("#read-all").onclick = (e) =>
+      busy(e.currentTarget, async () => {
+        await api("/notifications/read-all", "PATCH");
+        await feed();
+      });
+    $("#unread").textContent = (await api("/activity")).unread || "";
+  }
   $("#feed").innerHTML =
     list
       .map((n) => {
         const m = meters.find((m) => m.id === n.meter_id);
-        return `<article class="item"><i class="danger">${icon("triangle-alert")}</i><div><b>Аномалия · Предупреждение</b><small>${date(n.created_at)} · ${n.read_at ? "Прочитано" : "Новое"}</small><p>${esc(n.message)}</p><a href="/meters/${n.meter_id}/history?reading=${n.reading_id}">${m ? esc(label(m)) : "К показанию"} ${icon("arrow-right")}</a></div>
+        return `<article class="item"><i class="danger">${icon("triangle-alert")}</i><div><b>${n.kind === "growth" ? "Рост расхода" : n.kind === "interval" ? "Интервал" : "Аномалия"} · Предупреждение</b><small>${date(n.created_at)} · ${!n.active ? "Архив" : n.read_at ? "Прочитано" : "Новое"}</small><p>${esc(n.message)}</p><a href="/meters/${n.meter_id}/history?reading=${n.reading_id}">${m ? esc(label(m)) : "К показанию"} ${icon("arrow-right")}</a></div>
   ${n.read_at ? "" : `<button data-read="${n.id}">Прочитано</button>`}</article>`;
       })
       .join("") ||
     empty(
       state.analysis === "0"
-        ? "Уведомлений нет. Модуль анализа ещё не установлен."
+        ? "Анализ недоступен. Новых уведомлений нет."
         : "Нет уведомлений",
+    );
+  if (list.length && state.analysis === "0")
+    $("#feed").insertAdjacentHTML(
+      "afterbegin",
+      '<p class="warning">Анализ недоступен. Показаны сохранённые события.</p>',
     );
   for (const b of document.querySelectorAll("[data-read]"))
     b.onclick = () =>
       busy(b, async () => {
         await api("/notifications/" + b.dataset.read, "PATCH");
-        location.reload();
+        await feed();
+        $("#unread").textContent = (await api("/activity")).unread || "";
       });
 }
 async function init() {

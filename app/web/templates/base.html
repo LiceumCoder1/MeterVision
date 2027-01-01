@@ -15,7 +15,7 @@
 {{logo()}}
 <nav aria-label="Основное меню">
 {% if page=='admin' %}
-{% for key,path,symbol,title in [('admin','/admin','chart-no-axes-combined','Обзор системы'),('users','/admin/users','user-round','Пользователи'),('meters','/meters','gauge','Приборы учёта'),('readings','/admin/readings','history','Показания'),('anomalies','/admin/anomalies','triangle-alert','Аномалии'),('policy','/admin/policy','settings-2','Настройки анализа'),('reports','/admin/reports','files','Отчёты'),('audit','/admin/audit','activity','Журнал действий'),('home','/','house','Личный кабинет')] %}
+{% for key,path,symbol,title in [('admin','/admin','chart-no-axes-combined','Обзор системы'),('users','/admin/users','user-round','Пользователи'),('meters','/meters','gauge','Приборы учёта'),('readings','/admin/readings','history','Показания'),('anomalies','/admin/anomalies','triangle-alert','Аномалии'),('policy','/admin/policy','settings-2','Настройки анализа'),('reports','/admin/reports','files','Отчёты'),('integrations','/admin/integrations','refresh-cw','Интеграции'),('audit','/admin/audit','activity','Журнал действий'),('home','/','house','Личный кабинет')] %}
 <a href="{{path}}" {% if section==key %}aria-current="page"{% endif %}>{{icon(symbol)}}{{title}}</a>
 {% endfor %}
 {% else %}

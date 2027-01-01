@@ -15,7 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from app.api import admin, auth, meters, readings
+from app.api import admin, auth, meters, readings, integrations
+from app.services.delivery import Delivery
 from app.storage.db import database
 from app.vision.worker import Worker
 from app.web.pages import mount
@@ -39,14 +40,21 @@ def create_app(path=None, *, origin=None, generated=None):
         worker = Worker(app.state.engine)
         app.state.worker = worker
         worker.thread.start()
+        delivery = app.state.delivery
+        if delivery.host:
+            delivery.thread.start()
         try:
             yield
         finally:
             worker.stop.set()
+            delivery.stop.set()
+            if delivery.host:
+                delivery.thread.join(timeout=5)
             worker.thread.join(timeout=15)
 
     app = FastAPI(title="MeterVision", version="1.0", lifespan=lifespan)
     app.state.engine = database(path)
+    app.state.delivery = Delivery(app.state.engine)
     origin = (origin or os.getenv("MV_ORIGIN", "http://127.0.0.1:8000")).rstrip("/")
     app.state.secure = origin.startswith("https://")
     app.state.analyzer = app.state.writer = None
@@ -138,7 +146,7 @@ def create_app(path=None, *, origin=None, generated=None):
             return error(request, 507, "disk", "Недостаточно места")
         return error(request, 503, "database", "Хранилище недоступно")
 
-    for module in (auth, meters, readings, admin):
+    for module in (auth, meters, readings, admin, integrations):
         app.include_router(module.router, prefix=API)
 
     @app.get(API + "/health/ready")

@@ -117,6 +117,7 @@ def update(db, m, body):
                 "scale_locked",
                 "После загрузки данных менять шкалу и ресурс нельзя",
             )
+    if data.get("mechanism",m.mechanism)!=m.mechanism:m.calibration=None
     for k, v in data.items():
         setattr(m, k, v)
     if not m.name:

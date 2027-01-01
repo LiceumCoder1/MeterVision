@@ -7,7 +7,7 @@
 <section class="card stack"><h2>{{viewer.login}}</h2><p>{{'Администратор' if viewer.role=='admin' else 'Пользователь'}} · Дата регистрации {{viewer.created_at[:10]}}</p><button id="logout">{{icon('log-out')}}Выйти из аккаунта</button></section>
 {% elif page=='meters' %}<div class="card empty">Справочник ещё не установлен. Для подключения требуется модуль OpenCode.</div>
 {% elif page=='capture' %}{% include 'capture.html' %}
-{% elif page=='notifications' %}<section class="card" id="feed"></section>
+{% elif page=='notifications' %}<div class="row"><select id="notice-filter" aria-label="Состояние"><option value="">Все события</option><option value="active=true&amp;read=false">Непрочитанные</option><option value="read=true">Прочитанные</option><option value="active=false">Архив</option></select><button id="read-all">Прочитать все</button></div><section class="card" id="feed"></section>
 {% else %}
 {% if page=='home' %}
 <section class="metrics" id="metrics"></section>

@@ -34,7 +34,7 @@ def activity(db: DB, actor: Actor):
         ),
         "unread": db.scalar(
             select(func.count(Notification.id)).where(
-                Notification.user_id == actor.id, Notification.read_at.is_(None)
+                Notification.user_id == actor.id, Notification.active, Notification.read_at.is_(None)
             )
         ),
     }
@@ -76,6 +76,10 @@ def mount(app, directory, api):
     @router.get("/profile")
     def page(request: Request, actor: Actor):
         return render(request, request.url.path[1:] or "home", actor)
+
+    @router.get("/admin/integrations")
+    def integrations(request: Request,actor:Admin):
+        return render(request,"admin",actor,template="integrations.html")
 
     @router.get("/admin/users")
     @router.get("/admin/readings")

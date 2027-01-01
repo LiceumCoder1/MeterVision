@@ -12,8 +12,10 @@
 <input type="file" id="files" accept="image/jpeg,image/png" multiple hidden>
 <input type="file" id="snap" accept="image/*" capture="environment" hidden>
 </div>
+<label>Режим пакета<select id="batch"><option value="single">Независимые измерения</option><option value="group">Несколько фото одного показания</option></select></label>
 <div class="stack" id="previews"></div>
 <button class="primary" id="send" disabled>{{icon('scan-line')}}Распознать</button>
 </form>
 <dialog id="live"><video autoplay muted playsinline></video><div class="row"><button id="cancel">Отмена</button><button id="shoot" class="primary">{{icon('camera')}}Снять</button></div></dialog>
+<div class="row"><output id="progress"></output><button type="button" id="accept" hidden>Подтвердить проверенные</button></div>
 <section id="results" class="stack" aria-live="polite"></section>
