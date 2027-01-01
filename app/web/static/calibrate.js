@@ -5,7 +5,7 @@ export function calibration(card, m, id, getBox, changed) {
     count = mixed ? m.scale : m.digits;
   const image = card.querySelector(".frame img");
   const root = document.createElement("details");
-  root.open = true;
+  root.open = !card.querySelector(".raw").textContent.match(/[0-9]/);
   root.innerHTML = `<summary>Калибровка шкал</summary>
  <div class="stack"><p>Снимайте строго спереди в одинаковом положении. Обводите каждую шкалу по внешнему краю в порядке от старшей к младшей, с осью в центре.</p>
  ${mixed ? '<button class="roller">Запомнить рамку окна целых цифр</button>' : ""}
@@ -23,6 +23,24 @@ export function calibration(card, m, id, getBox, changed) {
       roller: null,
     };
   const refresh = () => {
+    const frame = image.parentElement;
+    frame.querySelectorAll(".saved-box").forEach((box) => box.remove());
+    function mark(b, label) {
+      const box = document.createElement("span");
+      box.className = "saved-box";
+      box.textContent = label;
+      Object.assign(box.style, {
+        left: (b.x / layout.width) * 100 + "%",
+        top: (b.y / layout.height) * 100 + "%",
+        width: (b.width / layout.width) * 100 + "%",
+        height: (b.height / layout.height) * 100 + "%",
+      });
+      frame.append(box);
+    }
+    layout.faces.forEach((face, i) =>
+      mark(face, i + 1 + (face.clockwise ? " ↻" : " ↺")),
+    );
+    if (layout.roller) mark(layout.roller, "Окно");
     const n = layout.faces.length;
     el(".hint").textContent =
       (layout.roller ? "Окно задано. " : "") +
@@ -42,6 +60,7 @@ export function calibration(card, m, id, getBox, changed) {
     el(".roller").onclick = () => {
       try {
         layout.roller = getBox();
+        card.querySelector(".clear").click();
         refresh();
       } catch (e) {
         show(e, el("small"));
@@ -58,6 +77,7 @@ export function calibration(card, m, id, getBox, changed) {
         clockwise: !el("select").selectedIndex,
         multiplier: multiplier(),
       });
+      card.querySelector(".clear").click();
       refresh();
     } catch (e) {
       show(e, el("small"));

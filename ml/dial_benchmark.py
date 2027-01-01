@@ -112,15 +112,40 @@ def measure(name, cases, net=None):
         len(errors),
         "ms",
         round(np.mean(durations), 2),
+        "p95",
+        round(np.percentile(durations, 95), 2),
         "MiB",
         round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
     )
 
 
 def real(root):
+    evaluate(
+        root,
+        "real-single",
+        [
+            (f"grandalos-{i:04}", pos)
+            for i, pos in zip([1, 13, 16, 18, 20], [7.6, 4.7, 2.6, 1.5, 4.6])
+        ],
+    )
+    evaluate(
+        root,
+        "real-extra",
+        [
+            ("pedro-0442", 1.75),
+            ("pedro-1005", 2.4),
+            ("grandalos-c-0021", 2.4),
+            ("grandalos-c-0036", 5.1),
+            ("grandalos-c-0044", 7.9),
+            ("grandalos-d-0001", 4.9),
+        ],
+    )
+
+
+def evaluate(root, name, labels):
     cases = []
-    for i, pos in zip([1, 13, 16, 18, 20], [7.6, 4.7, 2.6, 1.5, 4.6]):
-        data = (root / f"meter_readings/grandalos-{i:04}-dial1.jpg").read_bytes()
+    for key, pos in labels:
+        data = (root / f"meter_readings/{key}-dial1.jpg").read_bytes()
         _, _, w, h = decode(data)[1]
         face = Face(
             x=0,
@@ -139,7 +164,7 @@ def real(root):
                 0,
             )
         )
-    measure("real-single", cases)
+    measure(name, cases)
 
 
 def mixed(root):

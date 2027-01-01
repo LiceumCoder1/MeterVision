@@ -94,6 +94,9 @@ def test_delivery(tmp_path):
             env=env,
         )
 
+        cpus = sorted(os.sched_getaffinity(0))[:2]
+        os.sched_setaffinity(processes[n].pid, cpus)
+
         def ready():
             with socket.socket() as sock:
                 return sock.connect_ex(("127.0.0.1", n)) == 0
@@ -182,7 +185,7 @@ def test_delivery(tmp_path):
                     )
                     p.screenshot(path=shots / f"{name}-{w}.png", full_page=True)
             phase = "batch"
-            data, layout, _ = scene([3.43, 4.3])
+
             page.goto("/capture")
             page.select_option("#meter", mid)
 
@@ -198,7 +201,6 @@ def test_delivery(tmp_path):
             page.wait_for_selector(".add")
             frame = page.locator(".frame img")
             frame.scroll_into_view_if_needed()
-            box = frame.bounding_box()
             for i in range(2):
                 page.click(".clear")
                 frame.scroll_into_view_if_needed()
@@ -219,7 +221,7 @@ def test_delivery(tmp_path):
             page.goto("/capture")
             page.select_option("#meter", mid)
             page.select_option("#batch", "group")
-            page.fill("#stamp","2026-04-04T10:00:00")
+            page.fill("#stamp", "2026-04-04T10:00:00")
             page.set_input_files("#files", [file(i) for i in range(8)])
             page.click("#send")
             expect(page.locator("#progress")).to_contain_text(
@@ -231,6 +233,45 @@ def test_delivery(tmp_path):
             page.click("#accept")
             expect(page.locator("#results")).to_contain_text("Показание подтверждено")
             wait(lambda: stats().get("sent") == 12)
+            page.goto("/capture")
+            page.select_option("#meter", mid)
+            page.set_input_files("#files", [file(6), file(7)])
+            for j in range(2):
+                page.locator(".preview input").nth(j).fill(f"2026-04-0{5 + j}T10:00:00")
+            page.click("#send")
+            expect(page.locator(".review")).to_have_count(2, timeout=20000)
+            for j, value in enumerate(["39", "38"]):
+                page.locator("[name=value]").nth(j).fill(value)
+                page.locator(".review").nth(j).check()
+            page.click("#accept")
+            expect(page.locator("#results .ok")).to_have_count(2)
+            expect(page.locator("#results a")).to_have_count(2)
+            wait(lambda: stats().get("sent") == 14)
+            if os.getenv("MV_REAL_OCR") == "1":
+                phase = "real_batch"
+                drum = post(
+                    "meters",
+                    dict(
+                        serial="555123",
+                        location="Кухня",
+                        kind="water",
+                        digits=5,
+                        scale=0,
+                        mechanism="roller",
+                    ),
+                )["id"]
+                page.goto("/capture")
+                page.select_option("#meter", drum)
+                page.set_input_files(
+                    "#files", ["runtime/evaluation/zapadee-0045.jpg"] * 8
+                )
+                for j in range(8):
+                    page.locator(".preview input").nth(j).fill(
+                        f"2026-05-0{1 + j}T10:00:00"
+                    )
+                page.click("#send")
+                expect(page.locator(".raw")).to_have_count(8, timeout=60000)
+                assert page.locator(".raw").all_text_contents() == ["00980"] * 8
             browser.close()
     finally:
         stop.set()

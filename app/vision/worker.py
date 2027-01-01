@@ -12,7 +12,7 @@ from app.services.history import record_ocr
 from app.storage.models import Meter, Reading, ReadingImage
 from .scales import Layout, calibrated
 from .net import Networks, MODEL_ID
-from .pipeline import Rejected, recognize
+from .pipeline import Rejected, recognize, decode
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ class Worker:
         self.engine = engine
         self.factory = factory
         self.net = None
+        self.progress = None
         self.current_id = None
         self.stop = Event()
         self.thread = Thread(target=self.loop, daemon=True, name="meter-ocr")
@@ -57,6 +58,7 @@ class Worker:
                     .order_by(ReadingImage.id)
                 )
             )
+        self.progress = None
         self.current_id = key
         started = perf_counter()
         result = None
@@ -65,7 +67,15 @@ class Worker:
             "model": "radial-v1" if mechanism in ("dial", "mixed") else MODEL_ID,
             "frames": [],
         }
-        for image_id in images:
+        reference = None
+        for index, image_id in enumerate(images):
+            ready = sum(f["status"] == "ready" for f in details["frames"])
+            self.progress = dict(
+                reading_id=str(key),
+                total=len(images),
+                ready=ready,
+                failed=index - ready,
+            )
             frame = {"photo_id": str(image_id)}
             details["frames"].append(frame)
             try:
@@ -80,15 +90,33 @@ class Worker:
                 if mechanism != "dial" and self.net is None:
                     self.net = self.factory()
                 if layout:
+                    settings = Layout.model_validate_json(layout)
+                    if (
+                        reference is None
+                        and settings.reference_id
+                        and settings.reference_id != image_id
+                    ):
+                        with Session(self.engine) as db:
+                            original = db.scalar(
+                                select(ReadingImage.content)
+                                .join(Reading)
+                                .where(
+                                    ReadingImage.id == settings.reference_id,
+                                    Reading.meter_id == row.meter_id,
+                                )
+                            )
+                        if original:
+                            reference = decode(original)[0]
+                            del original
                     candidate = calibrated(
-                        self.net, content, *config, Layout.model_validate_json(layout)
+                        self.net, content, *config, settings, reference
                     )
                 else:
                     candidate = recognize(
                         self.net,
                         content,
                         *config,
-                        roi=json.loads(region) if region else None,
+                        roi=json.loads(region) if region and index == 0 else None,
                     )
                 frame.update(
                     status="ready",
@@ -98,8 +126,9 @@ class Worker:
                     warnings=candidate.warnings,
                     box=candidate.box,
                 )
-                if result is None or float(candidate.confidence) > float(
-                    result.confidence
+                if result is None or (
+                    not region
+                    and float(candidate.confidence) > float(result.confidence)
                 ):
                     result = candidate
                     details.update(

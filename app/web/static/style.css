@@ -880,3 +880,12 @@ body:is([data-page="login"], [data-page="register"]) main {
 #results .shot {width:72px;height:58px;object-fit:contain}
 #results .checked {display:flex;align-items:center;gap:8px}
 #receipt {overflow-wrap:anywhere}
+
+.frame .saved-box {
+  position: absolute;
+  pointer-events: none;
+  border: 2px dashed #35df9a;
+  color: white;
+  text-shadow: 0 1px 3px #102341;
+  font-weight: 700;
+}

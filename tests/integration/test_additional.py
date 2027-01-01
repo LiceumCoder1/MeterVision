@@ -63,14 +63,18 @@ def test_queue_calibration(client, server, clients):
     path = "/api/v1/photos/" + pid
     assert Worker(server.state.engine).process_one()
     assert client.get(path).json()["error_code"] == "calibration"
-    body = dict(photo_id=pid, revision=1, layout=layout.model_dump())
+    body = dict(
+        photo_id=pid, revision=1, layout=layout.model_dump(exclude={"reference_id"})
+    )
     assert clients("other").put(url + "/calibration", json=body).status_code == 404
     body["layout"]["faces"][0]["x"] = 20
     assert client.put(url + "/calibration", json=body).status_code == 422
-    body["layout"] = layout.model_dump()
+    body["layout"] = layout.model_dump(exclude={"reference_id"})
     assert client.put(url + "/calibration", json=body).status_code == 200
     assert client.put(url + "/calibration", json=body).status_code == 409
-    assert client.get(url + "/calibration").json()["layout"] == layout.model_dump()
+    assert client.get(url + "/calibration").json()["layout"] == layout.model_dump(
+        exclude={"reference_id"}
+    )
     retry = client.post(
         path + "/retry", json=dict(x=0, y=0, width=160, height=160)
     ).json()
@@ -81,6 +85,7 @@ def test_queue_calibration(client, server, clients):
         url + "/readings",
         json=dict(photo_id=retry["photo_id"], revision=2, value="5", taken_at=STAMP),
     ).json()
+    assert len(saved["photo_ids"]) == 2
     assert saved["corrected"] and saved["raw_text"] == "4"
 
 
@@ -141,3 +146,23 @@ def test_outbox(client, clients, server, meter):
     assert admin.patch(url + "/1").status_code == 204
     assert admin.patch(url + "/1").status_code == 409
     assert admin.get(url).json()["counts"] == {"pending": 2}
+
+
+def test_perspective_registration():
+    from app.vision.scales import align
+
+    rng = np.random.default_rng(426)
+    reference = np.full((480, 640, 3), 240, np.uint8)
+    for x, y, r in rng.integers([0, 0, 3], [640, 480, 12], (350, 3)):
+        cv2.circle(reference, (int(x), int(y)), int(r), (40, 60, 55), -1)
+    matrix = cv2.getPerspectiveTransform(
+        np.float32([[0, 0], [640, 0], [640, 480], [0, 480]]),
+        np.float32([[30, 18], [628, 9], [635, 457], [15, 470]]),
+    )
+    photo = cv2.warpPerspective(reference, matrix, (640, 480))
+    result = align(photo, reference)
+    assert result is not None
+    assert (
+        cv2.absdiff(result, reference).mean()
+        < cv2.absdiff(photo, reference).mean() * 0.35
+    )

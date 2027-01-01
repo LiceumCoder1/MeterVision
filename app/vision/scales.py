@@ -37,6 +37,7 @@ class Layout(BaseModel):
     height: int = Field(gt=0, le=16000000)
     faces: list[Face] = Field(min_length=1, max_length=15)
     roller: Box | None = None
+    reference_id: int | None = None
 
     def check(self, digits, scale, mechanism):
         if (
@@ -64,7 +65,8 @@ class Layout(BaseModel):
             ):
                 raise ValueError("Области выходят за кадр или пересекаются")
             if isinstance(b, Face) and (
-                not 0.55 <= b.width / b.height <= 1.8
+                min(b.width, b.height) < 30
+                or not 0.55 <= b.width / b.height <= 1.8
                 or Decimal(b.multiplier) != Decimal(1).scaleb(i - scale)
             ):
                 raise ValueError(
@@ -139,11 +141,15 @@ def read_faces(image, layout):
     return "".join(digits), angles, confidence
 
 
-def calibrated(net, data, digits, scale, serial, layout):
+def calibrated(net, data, digits, scale, serial, layout, reference=None):
     start = perf_counter()
     image, box = decode(data)
     _, _, w, h = box
-    if abs(w * layout.height / (h * layout.width) - 1) > 0.05:
+    warped = align(image, reference) if reference is not None else None
+    if warped is not None:
+        image = warped
+        h, w = image.shape[:2]
+    elif abs(w * layout.height / (h * layout.width) - 1) > 0.05:
         raise Rejected("framing", "Изменился формат кадра. Обновите калибровку")
     tail, angles, score = read_faces(image, layout)
     value = sum(int(d) * Decimal(f.multiplier) for d, f in zip(tail, layout.faces))
@@ -153,7 +159,14 @@ def calibrated(net, data, digits, scale, serial, layout):
         "Проверьте совмещение шкал. Углы от вертикали: "
         + ", ".join(f"{a:.1f}°" for a in angles)
     ]
+    notes.append(
+        "Кадр совмещён с эталоном"
+        if warped is not None
+        else "Использованы фиксированные рамки. Проверьте положение прибора"
+    )
     if layout.roller:
+        if warped is not None:
+            data = cv2.imencode(".png", warped)[1].tobytes()
         prefix = recognize(
             net,
             data,
@@ -176,3 +189,39 @@ def calibrated(net, data, digits, scale, serial, layout):
         round((perf_counter() - start) * 1000),
         model,
     )
+
+
+def align(current, reference):
+    """Совмещение по неподвижным деталям корпуса. Не опираемся на угол стрелки."""
+    h, w = reference.shape[:2]
+    if min(h, w) < 200:
+        return None
+    detector = cv2.ORB_create(nfeatures=1200)
+    a, da = detector.detectAndCompute(cv2.cvtColor(current, cv2.COLOR_BGR2GRAY), None)
+    b, db = detector.detectAndCompute(cv2.cvtColor(reference, cv2.COLOR_BGR2GRAY), None)
+    if da is None or db is None or min(len(da), len(db)) < 25:
+        return None
+    pairs = cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(da, db, k=2)
+    good = [m for m, n in pairs if m.distance < 0.72 * n.distance]
+    if len(good) < 20:
+        return None
+    src = np.float32([a[m.queryIdx].pt for m in good])
+    dst = np.float32([b[m.trainIdx].pt for m in good])
+    matrix, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3)
+    if matrix is None or mask.sum() < max(16, 0.6 * len(good)):
+        return None
+    hull = cv2.convexHull(dst[mask.ravel() == 1])
+    if cv2.contourArea(hull) < 0.12 * w * h:
+        return None
+    height, width = current.shape[:2]
+    corners = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
+    result = cv2.perspectiveTransform(corners[None], matrix)[0]
+    if (
+        not cv2.isContourConvex(result)
+        or cv2.contourArea(result, oriented=True) <= 0
+        or np.max(abs(result / [w, h] - corners / [width, height])) > 0.4
+    ):
+        raise Rejected(
+            "framing", "Слишком сильное смещение прибора относительно эталона"
+        )
+    return cv2.warpPerspective(current, matrix, (w, h), borderValue=(255, 255, 255))

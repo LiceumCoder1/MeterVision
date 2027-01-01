@@ -252,6 +252,12 @@ async function track(card, id, measurement) {
       if (leaving) return;
       data = await api(path);
       if (data.status !== "queued") break;
+      if (data.progress) {
+        card.size = data.progress.total;
+        card.success = data.progress.ready;
+        card.errors = data.progress.failed;
+        progress();
+      }
     }
     if (leaving) return;
     const frames = data.ocr?.frames || [];
@@ -345,6 +351,9 @@ async function track(card, id, measurement) {
     }
     measured.onchange = updatePrevious;
     updatePrevious();
+    if (dial)
+      el(".muted").textContent =
+        "Для новой калибровки обведите шкалу. Повтор OCR использует сохранённую схему целого кадра.";
     el(".review").onchange = progress;
     el("form").oninput = (e) => {
       if (!e.target.matches(".review")) el(".review").checked = false;
@@ -353,7 +362,7 @@ async function track(card, id, measurement) {
     field.oninput = delta;
     delta();
     await el("img").decode();
-    let getBox = region(el(".frame"), data.ocr?.box);
+    let getBox = region(el(".frame"), dial ? undefined : data.ocr?.box);
     function bump(rev) {
       for (const sibling of jobs.values())
         if (sibling !== card) sibling.updateRevision?.(m.id, m.revision, rev);
@@ -365,6 +374,12 @@ async function track(card, id, measurement) {
     }
     setup();
     if (frames.length > 1) {
+      const chosen = document.createElement("small");
+      chosen.textContent =
+        "Предложение OCR по фото № " +
+        selected +
+        ". Выберите снимок для просмотра или повтора.";
+      el(".frame").parentElement.append(chosen);
       for (const f of frames) {
         const b = document.createElement("button");
         b.innerHTML = `<img class="shot" loading="lazy" src="/api/v1/photos/${f.photo_id}/content" alt="">Фото ${f.photo_id} · ${f.status === "ready" ? esc(f.value) + " · " + Math.round(+f.confidence * 100) + "% · " + esc(f.warnings.join(". ")) : esc(f.message)}`;
@@ -373,7 +388,7 @@ async function track(card, id, measurement) {
           el(".frame img").src = "/api/v1/photos/" + selected + "/content";
           await el(".frame img").decode();
           el(".rect").hidden = true;
-          getBox = region(el(".frame"), f.box);
+          getBox = region(el(".frame"), dial ? undefined : f.box);
           setup();
         };
         el(".frame").parentElement.append(b);
@@ -401,7 +416,7 @@ async function track(card, id, measurement) {
                 }
               : getBox(),
           );
-          card.size = 1;
+
           jobs.delete(id);
           track(
             card,

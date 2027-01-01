@@ -18,7 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, insert, literal
 from pydantic import Field
 from app.vision.scales import Layout
 from app.vision.pipeline import decode, Rejected
@@ -172,8 +172,18 @@ def upload(
 def photo_status(photo_id: ID, actor: Actor, db: DB, request: Request):
     photo, row, meter = get_photo(db, actor, photo_id)
     worker = getattr(request.app.state, "worker", None)
-    return dict(**photo_data(photo, row, meter), meter_id=str(meter.id),
-                processing=row.status == "queued" and getattr(worker, "current_id", None) == row.id)
+    processing = (
+        row.status == "queued" and getattr(worker, "current_id", None) == row.id
+    )
+    progress = getattr(worker, "progress", None)
+    return dict(
+        **photo_data(photo, row, meter),
+        meter_id=str(meter.id),
+        processing=processing,
+        progress=progress
+        if processing and progress and progress["reading_id"] == str(row.id)
+        else None,
+    )
 
 
 @router.get("/photos/{photo_id}/content")
@@ -419,35 +429,65 @@ def export_history(
 
 
 class Region(Input):
-    x: int = Field(strict=True,ge=0)
-    y: int = Field(strict=True,ge=0)
-    width: int = Field(strict=True,ge=24)
-    height: int = Field(strict=True,ge=10)
+    x: int = Field(strict=True, ge=0)
+    y: int = Field(strict=True, ge=0)
+    width: int = Field(strict=True, ge=24)
+    height: int = Field(strict=True, ge=10)
 
 
-@router.post("/photos/{photo_id}/retry",status_code=202)
+@router.post("/photos/{photo_id}/retry", status_code=202)
 def retry(photo_id: ID, body: Region, db: DB, actor: Actor):
-    photo, previous, meter = get_photo(db,actor,photo_id)
-    if meter.status!="active" or previous.status not in {"ready","failed"}:
-        fail(409,"photo_state","Повтор доступен после завершения OCR до подтверждения")
-    if db.scalar(select(func.count()).select_from(Reading).where(
-        Reading.author_id==actor.id,Reading.status=="queued"))>=8:
-        fail(429,"queue_full","Очередь распознавания заполнена")
-    box = [body.x,body.y,body.width,body.height]
+    photo, previous, meter = get_photo(db, actor, photo_id)
+    if meter.status != "active" or previous.status not in {"ready", "failed"}:
+        fail(
+            409, "photo_state", "Повтор доступен после завершения OCR до подтверждения"
+        )
+    if (
+        db.scalar(
+            select(func.count())
+            .select_from(Reading)
+            .where(Reading.author_id == actor.id, Reading.status == "queued")
+        )
+        >= 8
+    ):
+        fail(429, "queue_full", "Очередь распознавания заполнена")
+    box = [body.x, body.y, body.width, body.height]
     try:
-        decode(photo.content,box)
+        decode(photo.content, box)
     except Rejected as exc:
-        fail(422,exc.code,str(exc))
+        fail(422, exc.code, str(exc))
     # Новый черновик сохраняет неизменными исходные данные предыдущего OCR.
-    draft = Reading(meter_id=meter.id,author_id=actor.id,editor_id=actor.id,
-                    taken_at=previous.taken_at,ocr_region=json.dumps(box))
+    draft = Reading(
+        meter_id=meter.id,
+        author_id=actor.id,
+        editor_id=actor.id,
+        taken_at=previous.taken_at,
+        ocr_region=json.dumps(box),
+    )
     db.add(draft)
     db.flush()
-    copy = ReadingImage(reading_id=draft.id,digest=photo.digest,mime=photo.mime,content=photo.content)
+    copy = ReadingImage(
+        reading_id=draft.id, digest=photo.digest, mime=photo.mime, content=photo.content
+    )
     db.add(copy)
     db.flush()
-    audit(db,actor,"photo.retry",copy.id,previous=str(photo.id),box=box)
-    return photo_data(copy,draft,meter)
+    # Копируем остальные снимки внутри SQLite без загрузки пакета в Python.
+    db.execute(
+        insert(ReadingImage.__table__).from_select(
+            ["reading_id", "digest", "mime", "content", "created_at"],
+            select(
+                literal(draft.id),
+                ReadingImage.digest,
+                ReadingImage.mime,
+                ReadingImage.content,
+                ReadingImage.created_at,
+            ).where(
+                ReadingImage.reading_id == previous.id, ReadingImage.id != photo.id
+            ),
+        )
+    )
+    audit(db, actor, "photo.retry", copy.id, previous=str(photo.id), box=box)
+    return photo_data(copy, draft, meter)
 
 
 class CalibrationRequest(Input):
@@ -457,23 +497,34 @@ class CalibrationRequest(Input):
 
 
 @router.get("/meters/{meter_id}/calibration")
-def calibration(meter_id:ID,actor:Actor,db:DB):
-    m=get_meter(db,actor,meter_id,owner=True)
-    return dict(revision=m.revision,layout=json.loads(m.calibration) if m.calibration else None)
+def calibration(meter_id: ID, actor: Actor, db: DB):
+    m = get_meter(db, actor, meter_id, owner=True)
+    return dict(
+        revision=m.revision,
+        layout=Layout.model_validate_json(m.calibration).model_dump(
+            exclude={"reference_id"}
+        )
+        if m.calibration
+        else None,
+    )
 
 
 @router.put("/meters/{meter_id}/calibration")
-def calibrate(meter_id:ID,body:CalibrationRequest,actor:Actor,db:DB):
-    m=get_meter(db,actor,meter_id,owner=True,active=True)
-    revision(m,body.revision)
-    photo,_,source=get_photo(db,actor,body.photo_id)
-    if source.id!=m.id:fail(422,"photo","Фото другого прибора")
-    layout=body.layout
+def calibrate(meter_id: ID, body: CalibrationRequest, actor: Actor, db: DB):
+    m = get_meter(db, actor, meter_id, owner=True, active=True)
+    revision(m, body.revision)
+    photo, _, source = get_photo(db, actor, body.photo_id)
+    if source.id != m.id:
+        fail(422, "photo", "Фото другого прибора")
+    layout = body.layout
     try:
-        layout.check(m.digits,m.scale,m.mechanism)
-        if decode(photo.content)[1][2:]!=(layout.width,layout.height):raise ValueError("Неверные размеры снимка")
-    except ValueError as exc:fail(422,"calibration",str(exc))
-    m.calibration=layout.model_dump_json()
-    m.revision+=1
-    audit(db,actor,"meter.calibration",m.id,faces=len(layout.faces))
+        layout.check(m.digits, m.scale, m.mechanism)
+        if decode(photo.content)[1][2:] != (layout.width, layout.height):
+            raise ValueError("Неверные размеры снимка")
+    except ValueError as exc:
+        fail(422, "calibration", str(exc))
+    layout.reference_id = photo.id
+    m.calibration = layout.model_dump_json()
+    m.revision += 1
+    audit(db, actor, "meter.calibration", m.id, faces=len(layout.faces))
     return dict(revision=m.revision)
