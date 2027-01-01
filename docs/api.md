@@ -90,7 +90,7 @@ with requests.Session() as client:
 
 * GET /api/v1/activity возвращает до пяти своих действий actions с action и created_at, число фото queued в ожидающих или обрабатываемых черновиках и число непрочитанных уведомлений unread. Содержимое административного аудита не передаётся.
 * GET /api/v1/photos/{id} дополнен строковым meter_id и флагом processing. У работающего задания status остаётся queued. Конечные состояния ready, failed и confirmed прекращают опрос.
-* GET /api/v1/notifications дополнен meter_id, kind=anomaly и severity=warning. Это единая категория существующих уведомлений о событиях анализа. PATCH /api/v1/notifications/{id} без тела отмечает прочтение и отвечает 204.
+* GET /api/v1/notifications дополнен meter_id, kind=growth или interval, active и severity=warning. Для старых сообщений без типа возвращается anomaly. PATCH /api/v1/notifications/{id} без тела отмечает прочтение и отвечает 204.
 * GET /login и /register публичны. Для /, /capture, /history, /meters/{id}/history, /meters, /notifications и /profile нужна сессия. Для /admin нужна роль admin. При отсутствии сессии страницы перенаправляют на вход. API сохраняет JSON и HTTP 401. /meters без G3 возвращает HTML с объяснением и HTTP 503.
 * Для поиска предыдущего замера используется GET /api/v1/meters/{id}/readings с direction=desc, limit=1 и исключительной границей to. По умолчанию сервер сортирует по возрастанию.
 
@@ -111,3 +111,19 @@ with requests.Session() as client:
 |GET /audit|Период, actor_id, action. По убыванию id, включая login исполнителя и безопасные поля details|
 
 В классическом режиме /reports без view сохраняется прежний ответ 202 при незавершённом анализе. Режим summary возвращает 200 и частичные итоги. growth, interval, anomalies равны null в группе с неполным анализом или без подключённого порта. Пустая ячейка CSV означает отсутствие результата. Учётные записи и очередь на обзоре отражают состояние всей системы сейчас. См. [определения метрик](admin.md).
+
+## Калибровка, уведомления и доставка
+
+Префикс /api/v1. Изменения требуют действующей сессии и X-CSRF-Token. Для GET доступны прежние limit и cursor в выборках.
+
+|Маршрут|Поведение|
+|---|---|
+|GET, PUT /meters/{id}/calibration|Только владелец, [схема и пример](dial-calibration.md)|
+|GET /photos/{id}|Для текущей группы progress содержит total, ready, failed и reading_id или null. После завершения ocr.frames содержит photo_id, status и raw, value, confidence, box, warnings либо code и message. ocr.photo_id определяет источник итогового OCR|
+|POST /photos/{id}/retry|Создаёт новый черновик с группой. Для барабанов переданная рамка применяется к выбранному фото. Для стрелок применяется калибровка|
+|GET /notifications|Необязательные фильтры read и active. В ответе available показывает наличие G1. Архив исключается из unread|
+|PATCH /notifications/read-all|Без тела. Прочитать все собственные сообщения, ответ 204|
+|GET /admin/integrations|Только admin. Статус health, счётчики counts, время last, ошибка error, items со снимком версии, квитанцией, числом попыток и состоянием, next_cursor|
+|PATCH /admin/integrations/{id}|Только admin, без тела. ID строки очереди. Для retry или failed со снимком ставит pending, ответ 204. При невозможности повтора 409|
+
+Внешний сервис имеет собственный [API](billing-api.md). Клиент MeterVision не принимает от пользователя параметры адреса или межсервисного секрета.
