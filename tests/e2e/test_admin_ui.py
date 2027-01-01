@@ -8,7 +8,8 @@ def test_admin_panel(server, tmp_path):
     url, invite = server
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which("chromium"))
-        page = browser.new_page(base_url=url, locale="ru-RU", has_touch=True)
+        context = browser.new_context(base_url=url, locale="ru-RU", has_touch=True)
+        page = context.new_page()
         page.set_default_timeout(8000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
